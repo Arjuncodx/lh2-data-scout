@@ -13,6 +13,14 @@ const HEADERS = [
   'Follow-up question', 'Environment fit', 'Last checked', 'Dossier link', 'Row ID',
 ];
 const AGENT_COLUMNS = HEADERS.slice(2, -1);
+const COLUMN_WIDTHS = {
+  'Company': 150, 'Website': 160, 'Status': 130, 'Verdict': 120, 'Confidence': 85, 'Why': 380,
+  'Evidence': 460, 'Follow-up question': 300, 'Environment fit': 260, 'Last checked': 120,
+  'Dossier link': 230,
+};
+const VERDICT_COLORS = {
+  'PURSUE': '#c9f2c7', 'EXPLORE': '#ffeeb0', 'PASS': '#ffd3dc', 'INSUFFICIENT EVIDENCE': '#e6e8e7',
+};
 const HISTORY_NAME = 'Run_History';
 const HISTORY_HEADERS = [
   'Run', 'Started by', 'Started', 'Finished', 'Rows in Sheet', 'Queued', 'Done', 'Failed', 'Problem',
@@ -47,10 +55,29 @@ function doPost(event) {
 
 /** Run this once by hand: Google asks for permission, the header row and the trigger appear. */
 function setup() {
-  const { sheet } = openTable_();
+  const { sheet, column } = openTable_();
+  makeReadable_(sheet, column);
   ScriptApp.getProjectTriggers().forEach((trigger) => ScriptApp.deleteTrigger(trigger));
   ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(property_('SPREADSHEET_ID')).onEdit().create();
   console.log('Ready: ' + sheet.getName());
+}
+
+/** Wide columns for sentences, top-aligned rows, and one colour per verdict. */
+function makeReadable_(sheet, column) {
+  const rows = sheet.getMaxRows() - 1;
+  sheet.getRange(1, 1, 1, sheet.getLastColumn()).setBackground('#1d2b28').setFontColor('#ffffff');
+  sheet.getRange(2, 1, rows, sheet.getLastColumn())
+    .setVerticalAlignment('top').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
+  Object.entries(COLUMN_WIDTHS).forEach(([header, width]) => {
+    sheet.setColumnWidth(column[header] + 1, width);
+  });
+  sheet.setFrozenColumns(1);
+  sheet.hideColumns(column['Row ID'] + 1);
+  const verdicts = sheet.getRange(2, column['Verdict'] + 1, rows, 1).setFontWeight('bold');
+  sheet.setConditionalFormatRules(Object.entries(VERDICT_COLORS).map(([verdict, color]) => (
+    SpreadsheetApp.newConditionalFormatRule()
+      .whenTextEqualTo(verdict).setBackground(color).setRanges([verdicts]).build()
+  )));
 }
 
 /**
