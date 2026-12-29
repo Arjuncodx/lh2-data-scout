@@ -61,7 +61,7 @@ QUESTIONS
 - data. For: specific private data the company creates or holds, best with a type and an amount. \
 Against: it is a shop, agency, consultancy, local service or thin tool with only routine records \
 such as orders, invoices and mailing lists; or it cannot read the data, because only the user has \
-the key; or its data is copied from public sources.
+the key; or its data is copied from public sources. Being a "processor" is about rights, not data.
 - rights: may the company license the data TO OTHERS, such as LH2?
   Strong for: it already licenses or sells data, or its contract clearly allows it to license \
 de-identified data to third parties. Moderate for: it creates and owns valuable data in its own operations \
@@ -91,7 +91,7 @@ regulated field, or a general risk warning in an annual report, is not evidence 
 certificate alone is weak. Encrypted or pseudonymised is not anonymous.
 - timing: a reason to approach now. For: dated events such as layoffs, a shutdown, a sale, new \
 funding, a new data product, hiring for data partnerships, or a data licensing business that is \
-running today. Against: an exclusive data deal, or a \
+running today. Slogans and plans about AI are not timing. Against: an exclusive data deal, or a \
 public promise not to share data.
 - environment: could its software become a training environment for AI agents? For: complex \
 multi-step software with an API, a sandbox or public code. Against: no software of its own.

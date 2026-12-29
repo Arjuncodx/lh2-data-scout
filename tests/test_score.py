@@ -229,3 +229,7 @@ def test_a_quiet_company_without_news_can_still_be_explored():
     assert decide(quiet, EXPLORE)[1] == EXPLORE
     loud = [fact(1, "data", strength="weak"), fact(2, "timing", kind="news")]
     assert decide(loud, EXPLORE)[1] == UNSURE
+
+
+def test_a_contract_that_closes_the_only_asset_leaves_no_maybe():
+    assert decide(CUSTOMERS_OWN_IT, EXPLORE)[1] == PASS

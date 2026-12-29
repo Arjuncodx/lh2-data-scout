@@ -177,7 +177,9 @@ def allowed_verdicts(
     valuable = data.supports > data.opposes
     if valuable and has_route and rights.supports > rights.opposes and not forbidden:
         allowed.append(PURSUE)
-    if data.supports >= max(data.opposes, MIN_ASSET_DATA):
+    # A contract that keeps the data for its owners, with nothing on the other side, is an answer.
+    closed = rights.opposes >= SERIOUS and rights.supports == 0
+    if data.supports >= max(data.opposes, MIN_ASSET_DATA) and not closed:
         allowed.append(EXPLORE)
     if data.opposes > data.supports or rights.opposes > rights.supports:
         allowed.append(PASS)
@@ -199,10 +201,7 @@ def settle(
     allowed = allowed_verdicts(facts, weighed, licensing_route)
     if chosen in allowed or chosen == UNSURE:
         return chosen, evidence_score(chosen, weighed), ""
-    rights = weighed["rights"]
-    closed = rights.opposes > 0 and rights.supports == 0
-    # The closest honest verdict. A company with no way to a licence is a PASS, not a maybe.
-    for verdict in (PASS, EXPLORE) if chosen == PURSUE and closed else (EXPLORE, PASS):
+    for verdict in (EXPLORE, PASS):  # The closest honest verdict.
         if verdict in allowed:
             return verdict, evidence_score(verdict, weighed), why_not(chosen)
     return UNSURE, evidence_score(UNSURE, weighed), why_not(chosen)
@@ -211,7 +210,7 @@ def settle(
 def why_not(chosen: str) -> str:
     return {
         PURSUE: "PURSUE needs a verified route to a licence",
-        EXPLORE: "EXPLORE needs verified facts about valuable data",
+        EXPLORE: "EXPLORE needs valuable data that no contract closes off",
         PASS: "PASS needs a verified blocker that outweighs the rest",
     }[chosen]
 

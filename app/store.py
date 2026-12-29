@@ -368,9 +368,9 @@ def read_results(conn: psycopg.Connection, company_id: int | None = None) -> lis
     """The newest state of every row in the Sheet, or only the rows of one company."""
     with conn.cursor(row_factory=dict_row) as cursor:
         return cursor.execute(
-            "SELECT sheet_rows.row_id::text, companies.id AS company_id, companies.domain, "
+            "SELECT sheet_rows.row_id::text, companies.id AS company_id, companies.name, companies.domain, "
             "job.status, job.problem, verdict.id AS verdict_id, verdict.verdict, verdict.score, "
-            "verdict.note, verdict.report, verdict.checked_at "
+            "verdict.note, verdict.report, verdict.checked_at, verdict.job_id "
             "FROM sheet_rows JOIN companies ON companies.id = sheet_rows.company_id "
             "LEFT JOIN LATERAL (SELECT * FROM jobs WHERE company_id = companies.id "
             "AND status <> 'cancelled' ORDER BY id DESC LIMIT 1) AS job ON true "
@@ -392,6 +392,41 @@ def read_facts(conn: psycopg.Connection, verdict_ids: list[int]) -> dict[int, li
         ):
             facts[fact["verdict_id"]].append(fact)
     return facts
+
+
+def read_pages_of_facts(conn: psycopg.Connection, verdict_id: int) -> dict[int, str]:
+    """The saved text behind every quote of one verdict: {fact number: page}."""
+    return dict(
+        conn.execute(
+            "SELECT facts.number, signals.text FROM facts JOIN signals ON signals.id = signal_id "
+            "WHERE verdict_id = %s",
+            (verdict_id,),
+        )
+    )
+
+
+def read_sources(conn: psycopg.Connection, job_id: int) -> list[dict]:
+    with conn.cursor(row_factory=dict_row) as cursor:
+        return cursor.execute(
+            "SELECT kind, url, status, detail, fetched_at, screenshot IS NOT NULL AS has_picture "
+            "FROM signals WHERE job_id = %s ORDER BY id",
+            (job_id,),
+        ).fetchall()
+
+
+def read_picture(conn: psycopg.Connection, company_id: int) -> bytes | None:
+    row = conn.execute(
+        "SELECT screenshot FROM signals WHERE screenshot IS NOT NULL AND job_id = "
+        "(SELECT job_id FROM verdicts WHERE company_id = %s ORDER BY id DESC LIMIT 1) LIMIT 1",
+        (company_id,),
+    ).fetchone()
+    return row and row[0]
+
+
+def seconds_since_run(conn: psycopg.Connection) -> float | None:
+    return conn.execute("SELECT extract(epoch FROM now() - max(started_at)) FROM runs").fetchone()[
+        0
+    ]
 
 
 def start_run(conn: psycopg.Connection, started_by: str) -> int:

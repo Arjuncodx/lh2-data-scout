@@ -1,24 +1,53 @@
-"""The web app."""
+"""The web app: pages for people, addresses for programs, and the doors that start work."""
 
 import logging
+from pathlib import Path
 from typing import Annotated
 
 import httpx
 import psycopg
-from fastapi import Body, Depends, FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 
-from app import access, report, sheet, sync, worker
+from app import access, report, sheet, store, sync, views, worker
 
 JOBS_PER_RUN = 8  # Protects the free hosting and AI limits.
+SECONDS_BETWEEN_CLICKS = 120  # Anybody can press the button, so it works only this often.
+MESSAGES = {
+    "started": "The agent read the Sheet and is working on what is new. This page updates itself.",
+    "nothing": "The agent read the Sheet. Everything in it is already checked.",
+    "wait": "A run started less than two minutes ago. Please wait a moment.",
+}
+HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; "
+        "font-src https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'; "
+        "form-action 'self'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
+HERE = Path(__file__).parent
 log = logging.getLogger(__name__)
 app = FastAPI(title="LH2 Data Scout", docs_url=None, redoc_url=None, openapi_url=None)
+app.mount("/static", StaticFiles(directory=HERE / "static"))
+templates = Jinja2Templates(directory=HERE / "templates")
+
+
+@app.middleware("http")
+async def add_headers(request: Request, call_next) -> Response:
+    response = await call_next(request)
+    response.headers.update(HEADERS)
+    return response
 
 
 @app.exception_handler(psycopg.Error)
 @app.exception_handler(KeyError)
 async def database_problem(_: Request, error: Exception) -> JSONResponse:
     # Only the error type: the message can contain the database host and user.
+    log.error("request failed: %s", type(error).__name__)
     return JSONResponse({"ok": False, "error": type(error).__name__}, status_code=503)
 
 
@@ -27,9 +56,120 @@ async def sheet_problem(_: Request, error: sheet.SheetError) -> JSONResponse:
     return JSONResponse({"ok": False, "error": str(error)}, status_code=502)
 
 
-@app.get("/")
-def home() -> dict:
-    return {"app": "LH2 Data Scout", "stage": 6, "running": True}
+@app.get("/", response_class=HTMLResponse)
+def show_companies(
+    request: Request, verdict: str = "", q: str = "", message: str = ""
+) -> HTMLResponse:
+    with store.connect() as conn:
+        everything = find_companies(conn)
+        runs = store.read_runs(conn, 1)
+    found = [company for company in everything if matches(company, verdict, 0, q)]
+    order = list(views.VERDICTS)
+    found.sort(
+        key=lambda company: (
+            order.index(company["verdict"]) if company["verdict"] else len(order),
+            -(company["evidence_score"] or 0),
+        )
+    )
+    return templates.TemplateResponse(
+        request,
+        "companies.html",
+        {
+            "companies": found,
+            "total": len(everything),
+            "counts": {key: sum(c["verdict"] == key for c in everything) for key in order},
+            "verdicts": views.VERDICTS,
+            "verdict": verdict,
+            "q": q,
+            "message": MESSAGES.get(message),
+            "last_run": views.clock(runs[0]["started_at"]) if runs else "",
+            "working": any(c["status"] in ("Queued", "Researching") for c in everything),
+        },
+    )
+
+
+@app.get("/company/{company_id}", response_class=HTMLResponse)
+def show_company(request: Request, company_id: int) -> HTMLResponse:
+    with store.connect() as conn:
+        result, facts, sources = find_company(conn, company_id)
+        pages = store.read_pages_of_facts(conn, result["verdict_id"] or 0)
+    for fact in facts:
+        fact["text"] = pages[fact["number"]]
+    return templates.TemplateResponse(
+        request,
+        "company.html",
+        {
+            "company": views.company_line(result),
+            "d": views.dossier(result, facts, sources) if result["verdict_id"] else None,
+            "working": result["status"] in ("queued", "running"),
+        },
+    )
+
+
+@app.get("/company/{company_id}/home.jpg")
+def show_picture(company_id: int) -> Response:
+    with store.connect() as conn:
+        picture = store.read_picture(conn, company_id)
+    if picture is None:
+        raise HTTPException(404, "No picture of this company")
+    return Response(picture, media_type="image/jpeg")
+
+
+@app.post("/run")
+def run_now() -> RedirectResponse:
+    """The button on the web page. It needs no password, so it works only every two minutes."""
+    with store.connect() as conn:
+        store.prepare(conn)
+        seconds = store.seconds_since_run(conn)
+    if seconds is not None and seconds < SECONDS_BETWEEN_CLICKS:
+        message = "wait"
+    else:
+        message = "started" if sync_and_work("web page")["more"] else "nothing"
+    return RedirectResponse(f"/?message={message}", status_code=303)
+
+
+@app.get("/api/companies")
+def list_companies(verdict: str = "", min_confidence: float = 0, q: str = "") -> list[dict]:
+    with store.connect() as conn:
+        return [c for c in find_companies(conn) if matches(c, verdict, min_confidence, q)]
+
+
+@app.get("/api/companies/{company_id}")
+def read_company(company_id: int) -> dict:
+    with store.connect() as conn:
+        return views.company_details(*find_company(conn, company_id))
+
+
+@app.get("/api/runs")
+def list_runs() -> list[dict]:
+    with store.connect() as conn:
+        return store.read_runs(conn)
+
+
+def find_companies(conn: psycopg.Connection) -> list[dict]:
+    # Two rows of the Sheet can name the same company, which is shown once.
+    by_id = {result["company_id"]: result for result in store.read_results(conn)}
+    return [views.company_line(result) for result in by_id.values()]
+
+
+def find_company(conn: psycopg.Connection, company_id: int) -> tuple[dict, list[dict], list[dict]]:
+    results = store.read_results(conn, company_id)
+    if not results:
+        raise HTTPException(404, "This company is not in the Sheet")
+    result = results[0]
+    if not result["verdict_id"]:
+        return result, [], []
+    facts = store.read_facts(conn, [result["verdict_id"]])[result["verdict_id"]]
+    return result, facts, store.read_sources(conn, result["job_id"])
+
+
+def matches(company: dict, verdict: str, min_confidence: float, q: str) -> bool:
+    text = f"{company['name']} {company['domain']} {company['what_they_have']}".lower()
+    return (
+        (not verdict or company["verdict"] == verdict.upper())
+        and (company["evidence_score"] or 0) >= min_confidence
+        and q.strip().lower() in text
+    )
 
 
 @app.post("/api/sync")

@@ -1,63 +1,8 @@
-import pytest
 from fastapi.testclient import TestClient
 
-from app import access, collect, llm, lookup, main, worker
-from app.evidence import Signal
+from app import access, llm, lookup, main, worker
 from app.sync import run_sync
-
-HOLDS = "Our clinics have recorded 1.2 million consultations since 2011"
-OWNS = "We license our de-identified recordings to approved research partners"
-
-
-@pytest.fixture
-def web(monkeypatch):
-    """The pages each website shows. An exception means that reading it crashes."""
-    sites: dict[str, list[Signal] | Exception] = {}
-    visits: list[str] = []
-
-    async def fake_collect(name, domain):
-        visits.append(domain)
-        if isinstance(sites[domain], Exception):
-            raise sites[domain]
-        return collect.Findings("A clinic group.", sites[domain])
-
-    monkeypatch.setattr(collect, "collect", fake_collect)
-    sites["acme.com"] = [
-        Signal("website", "https://acme.com/", "ok", HOLDS, screenshot=b"jpeg"),
-        Signal("terms", "https://acme.com/terms", "ok", OWNS),
-        Signal("news", "", "empty"),
-    ]
-    sites["dead.com"] = [Signal("website", "https://dead.com/", "failed", detail="no such site")]
-    return sites, visits
-
-
-@pytest.fixture
-def clever_ai(saved_ai):
-    def fact(quote, question):
-        return {
-            "document": 0, "question": question, "direction": "for", "strength": "strong",
-            "asset": "own_operations", "origin": "own_operations", "event_date": None,
-            "quote": quote, "claim": f"about {question}",
-        }  # fmt: skip
-
-    saved_ai.answers |= {
-        "FoundFacts": {"facts": [fact(HOLDS, "data"), fact(OWNS, "rights")]},
-        "Doubts": {"doubts": []},
-        "Judgment": {
-            "verdict": "PURSUE",
-            "what_they_have": "It owns recordings.",
-            "who_can_license_it": "It can.",
-            "recommendation": "Write to them.",
-            "ai_training": {"answer": "not stated", "facts": []},
-            "reasons": [{"text": "It owns them", "facts": [1, 2]}],
-            "data_assets": [],
-            "licensing_route": [1, 2],
-            "follow_up_question": "Which recordings?",
-            "would_change_my_mind": [],
-            "environment": {"answer": "no", "reason": "No software.", "facts": [1]},
-        },
-    }
-    return saved_ai
+from tests.conftest import HOLDS
 
 
 def work(*companies, sheet):
