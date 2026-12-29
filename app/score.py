@@ -178,7 +178,9 @@ def allowed_verdicts(
     if valuable and has_route and rights.supports > rights.opposes and not forbidden:
         allowed.append(PURSUE)
     # A contract that keeps the data for its owners, with nothing on the other side, is an answer.
-    closed = rights.opposes >= SERIOUS and rights.supports == 0
+    # News about a data deal, or a job in data licensing, proves nothing but keeps the door open.
+    hint = any(fact.question == "rights" and fact.direction == "for" for fact in facts)
+    closed = rights.opposes >= SERIOUS and not hint
     if data.supports >= max(data.opposes, MIN_ASSET_DATA) and not closed:
         allowed.append(EXPLORE)
     if data.opposes > data.supports or rights.opposes > rights.supports:

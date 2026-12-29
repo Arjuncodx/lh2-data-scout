@@ -15,7 +15,6 @@ from app.score import (
     WEIGHTS,
     Fact,
     Weighed,
-    allowed_verdicts,
     biggest_gap,
     facts_about,
     settle,
@@ -157,7 +156,7 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
     if not facts:
         return Report(UNSURE, 0.0, None, describe(weighed), biggest_gap(weighed))
     about = f"Company: {name}\nWhat it is: {identity or 'unknown'}"
-    judgment, model = await decide(about, facts, today, llm.judge_models())
+    judgment, model = await decide(about, facts, weighed, llm.judge_models())
     models = {"judge": model}
     struck: dict[int, str] = {}
     reworded: dict[int, str] = {}
@@ -171,7 +170,7 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
         facts = [fact for fact in facts if fact.number not in struck]
         asset, weighed = weigh_best_asset(facts, today)
         if facts:
-            judgment, models["judge"] = await decide(about, facts, today, [model, *llm.READERS])
+            judgment, models["judge"] = await decide(about, facts, weighed, [model, *llm.READERS])
         else:
             judgment = None
     verdict, score, corrected = UNSURE, 0.0, ""
@@ -181,10 +180,14 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
             judgment.verdict, facts_about(asset, facts), weighed, set(judgment.licensing_route)
         )
         if corrected:
-            # The text must explain the verdict that code settled on, not the one it refused.
+            # The text must explain the verdict that the rules settled on, not the refused one.
+            settled = (
+                f"The verdict is already settled by fixed rules: {verdict}, because {corrected}. "
+                "Write every sentence so that it honestly explains this verdict.\n"
+            )
             with contextlib.suppress(llm.LLMUnavailable):
                 judgment, models["judge"] = await decide(
-                    about, facts, today, [model, *llm.READERS], [verdict]
+                    about, facts, weighed, [model, *llm.READERS], settled
                 )
         keep_cited(judgment, {fact.number for fact in facts})
     return Report(
@@ -205,19 +208,13 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
 async def decide(
     about: str,
     facts: list[Fact],
-    today: date,
+    weighed: dict[str, Weighed],
     models: list[str],
-    allowed: list[str] | None = None,
+    settled: str = "",
 ) -> tuple[Judgment, str]:
-    asset, weighed = weigh_best_asset(facts, today)
-    if allowed is None:
-        every_right = {fact.number for fact in facts if fact.question == "rights"}
-        allowed = allowed_verdicts(facts_about(asset, facts), weighed, every_right)
-        allowed = [*allowed, UNSURE]
+    """The judge answers freely, so that a clash between it and the rules can be seen."""
     prompt = (
-        f"{about}\nBiggest gap for the follow-up question: {biggest_gap(weighed)}\n"
-        f"Verdicts that the verified evidence allows: {', '.join(allowed)}. Choose one of these, "
-        "and write every sentence so that it fits that verdict.\n\nFacts:\n"
+        f"{about}\nBiggest gap for the follow-up question: {biggest_gap(weighed)}\n{settled}\nFacts:\n"
         + "\n".join(show_fact(fact) for fact in facts if not is_low_value(fact))
     )
     return await llm.ask(models, SYSTEM, prompt, Judgment, think=True)

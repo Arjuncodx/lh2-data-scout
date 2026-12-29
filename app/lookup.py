@@ -5,7 +5,9 @@ import html
 import re
 
 import httpx
+from pydantic import Field
 
+from app import llm
 from app.collect import safe_client
 from app.evidence import clean_text, mentions, plain_name
 from app.safety import SafeProxy
@@ -18,15 +20,33 @@ FOR_SALE = re.compile(
 )
 
 
+class Website(llm.Answer):
+    domain: str | None = Field(description="Such as acme.com. Null if you are not sure")
+
+
+SYSTEM = """You name the official website of a company. The name comes from a list of companies \
+that may own valuable data. If several companies have this name and none is clearly the best known, \
+or if you do not know the company, answer null. A wrong website is much worse than none."""
+
+
 async def find_website(name: str) -> str | None:
-    """Returns a domain only if exactly one candidate really carries the company's name."""
+    """An AI and a public list propose websites. Only one that carries the name is accepted."""
+    best = await proposed(name)
     async with SafeProxy() as proxy, safe_client(proxy.url) as client:
-        for candidates in (await suggested(client, name), guessed(name)):
+        for candidates in ([best] if best else [], await suggested(client, name), guessed(name)):
             checked = await asyncio.gather(*(verify(client, name, c) for c in candidates))
             confirmed = {domain for domain in checked if domain}
             if confirmed:
                 return confirmed.pop() if len(confirmed) == 1 else None
     return None
+
+
+async def proposed(name: str) -> str | None:
+    try:
+        answer, _ = await llm.ask(llm.READERS, SYSTEM, f"Company: {name}", Website)
+    except llm.LLMUnavailable:
+        return None
+    return domain_of(answer.domain or "")
 
 
 async def suggested(client: httpx.AsyncClient, name: str) -> list[str]:

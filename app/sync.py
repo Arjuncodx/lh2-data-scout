@@ -47,13 +47,13 @@ def run_sync(started_by: str) -> dict:
 
 
 def save_rows(conn, rows: list[dict[str, str]]) -> None:
+    store.remove_other_rows(conn, [row["Row ID"] for row in rows])
     known = store.read_inputs(conn)
     for row in rows:
         inputs = (row["Company"].strip(), row["Website"].strip())
         if known.get(row["Row ID"]) != inputs:
-            company_id = store.save_company(conn, inputs[0], domain_of(inputs[1]))
+            company_id = store.save_company(conn, inputs[0], domain_of(inputs[1]), row["Row ID"])
             store.save_row(conn, row["Row ID"], company_id, *inputs)
-    store.remove_other_rows(conn, [row["Row ID"] for row in rows])
 
 
 def restore_sheet(conn, rows: list[dict[str, str]]) -> tuple[int, int, str]:

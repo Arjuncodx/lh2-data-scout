@@ -149,12 +149,17 @@ def lock_sync(conn: psycopg.Connection) -> None:
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (SYNC_LOCK,))
 
 
-def save_company(conn: psycopg.Connection, name: str, domain: str | None) -> int:
+def save_company(
+    conn: psycopg.Connection, name: str, domain: str | None, row_id: str | None = None
+) -> int:
+    """Returns the company, new or known. Another row that names it differently does not rename it."""
     conflict = "(domain)" if domain else "(lower(name)) WHERE domain IS NULL"
     return conn.execute(
         f"INSERT INTO companies (name, domain) VALUES (%s, %s) "
-        f"ON CONFLICT {conflict} DO UPDATE SET name = EXCLUDED.name RETURNING id",
-        (name, domain),
+        f"ON CONFLICT {conflict} DO UPDATE SET name = CASE WHEN EXISTS (SELECT 1 FROM sheet_rows "
+        "WHERE company_id = companies.id AND row_id IS DISTINCT FROM %s::uuid) "
+        "THEN companies.name ELSE EXCLUDED.name END RETURNING id",
+        (name, domain, row_id),
     ).fetchone()[0]
 
 

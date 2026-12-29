@@ -122,3 +122,24 @@ async def test_only_useful_paragraphs_of_an_annual_report_are_kept():
 )
 async def test_a_website_counts_only_if_it_carries_the_name(page, expected):
     assert await lookup.verify(web({"acme.com": page}), "Acme", "acme.com") == expected
+
+
+async def test_a_website_named_by_the_ai_is_still_checked(saved_ai, monkeypatch):
+    opened = []
+
+    async def verify(client, name, domain):
+        opened.append(domain)
+        return domain if domain in ("acme.org", "acme.com") else None
+
+    async def suggested(client, name):
+        return ["acme.org", "acme.com"]
+
+    monkeypatch.setattr(lookup, "verify", verify)
+    monkeypatch.setattr(lookup, "suggested", suggested)
+    saved_ai.answers["Website"] = {"domain": "acme.com"}
+    assert await lookup.find_website("Acme") == "acme.com"
+    saved_ai.answers["Website"] = {"domain": "invented.com"}
+    assert await lookup.find_website("Acme") is None  # Two real candidates, so nobody guesses.
+    saved_ai.answers["Website"] = {"domain": "http://127.0.0.1/"}
+    await lookup.find_website("Acme")
+    assert "127.0.0.1" not in opened

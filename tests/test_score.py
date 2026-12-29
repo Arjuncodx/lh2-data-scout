@@ -233,3 +233,10 @@ def test_a_quiet_company_without_news_can_still_be_explored():
 
 def test_a_contract_that_closes_the_only_asset_leaves_no_maybe():
     assert decide(CUSTOMERS_OWN_IT, EXPLORE)[1] == PASS
+
+
+def test_news_about_a_data_deal_keeps_a_closed_door_open_but_proves_nothing():
+    """Gemini's test: standard terms say "processor", the newspapers report a licensing deal."""
+    news = fact(9, "rights", kind="news", asset="customer_content")
+    assert decide([*CUSTOMERS_OWN_IT, news], EXPLORE)[1] == EXPLORE
+    assert decide([*CUSTOMERS_OWN_IT, news], PURSUE, route={9})[1] != PURSUE

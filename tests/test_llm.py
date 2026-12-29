@@ -93,3 +93,10 @@ async def test_a_slow_model_is_not_asked_twice(models):
     script |= {"gemini-x": [httpx.ReadTimeout("")], "gemini-y": [GOOD]}
     assert (await llm.ask(["gemini-x", "gemini-y"], "", "", Shape))[1] == "gemini-y"
     assert called == ["gemini-x", "gemini-y"]
+
+
+async def test_if_only_a_limit_per_minute_is_left_it_waits_once_more(models):
+    script, called = models
+    script |= {"gemini-x": [llm.Limited(45), GOOD], "gemini-y": [llm.Limited(40_000)]}
+    assert (await llm.ask(["gemini-x", "gemini-y"], "", "", Shape))[1] == "gemini-x"
+    assert called == ["gemini-x", "gemini-y", "gemini-x"]

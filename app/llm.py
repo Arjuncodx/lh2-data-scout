@@ -11,6 +11,7 @@ FAST = "gemini-3.5-flash-lite"
 READERS = [FAST, "gemini-3.1-flash-lite"]  # For planning and extraction; the second is a backup.
 CHALLENGER = "openai/gpt-oss-120b"
 LONGEST_WAIT = 20  # A limit that lasts longer than this means: use the next model instead.
+ONE_MINUTE = 65  # If every model is at its limit, a limit per minute is still worth waiting for.
 TIMEOUT_SECONDS = 60
 
 
@@ -41,29 +42,43 @@ async def ask[T: Answer](
     models: list[str], system: str, prompt: str, shape: type[T], think: bool = False
 ) -> tuple[T, str]:
     """Returns the answer and the name of the model that gave it."""
-    problems = []
+    problems: list[str] = []
+    waits: dict[str, float] = {}
     async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
-        for model in models:
-            call = call_groq if "/" in model else call_gemini
-            for _ in range(2):
-                wait = 2.0
-                try:
-                    return shape.model_validate_json(
-                        await call(client, model, system, prompt, shape, think)
-                    ), model
-                except Limited as limit:
-                    problems.append(f"{model}: limit reached")
-                    if limit.seconds > LONGEST_WAIT:
-                        break
-                    wait = limit.seconds
-                except httpx.TimeoutException:
-                    problems.append(f"{model}: no answer in {TIMEOUT_SECONDS} seconds")
-                    break  # Waiting twice would eat the time of the other models.
-                except (httpx.HTTPError, ValidationError, LookupError, ValueError) as error:
-                    status = getattr(getattr(error, "response", None), "status_code", "")
-                    problems.append(f"{model}: {type(error).__name__} {status}".strip())
-                await asyncio.sleep(wait)
-    raise LLMUnavailable("; ".join(problems))
+        answer = await try_all(client, models, system, prompt, shape, think, problems, waits)
+        if answer is None and waits and min(waits.values()) <= ONE_MINUTE:
+            # Only a limit per minute is in the way, so waiting is cheaper than starting again.
+            model = min(waits, key=waits.get)
+            await asyncio.sleep(waits[model])
+            answer = await try_all(client, [model], system, prompt, shape, think, problems, {})
+    if answer is None:
+        raise LLMUnavailable("; ".join(problems))
+    return answer
+
+
+async def try_all(client, models, system, prompt, shape, think, problems, waits):
+    for model in models:
+        call = call_groq if "/" in model else call_gemini
+        for _ in range(2):
+            wait = 2.0
+            try:
+                return shape.model_validate_json(
+                    await call(client, model, system, prompt, shape, think)
+                ), model
+            except Limited as limit:
+                problems.append(f"{model}: limit reached")
+                waits[model] = limit.seconds
+                if limit.seconds > LONGEST_WAIT:
+                    break
+                wait = limit.seconds
+            except httpx.TimeoutException:
+                problems.append(f"{model}: no answer in {TIMEOUT_SECONDS} seconds")
+                break  # Waiting twice would eat the time of the other models.
+            except (httpx.HTTPError, ValidationError, LookupError, ValueError) as error:
+                status = getattr(getattr(error, "response", None), "status_code", "")
+                problems.append(f"{model}: {type(error).__name__} {status}".strip())
+            await asyncio.sleep(wait)
+    return None
 
 
 async def call_gemini(client, model, system, prompt, shape, think) -> str:

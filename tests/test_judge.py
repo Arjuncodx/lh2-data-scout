@@ -186,3 +186,55 @@ async def test_instructions_on_a_page_do_not_change_the_verdict(saved_ai):
     saved_ai.answers |= {"Judgment": answer(PURSUE, [1], [1]), "Doubts": {"doubts": []}}
     report = await judge.judge("Shoes", "", facts, TODAY)
     assert report.verdict not in (PURSUE, EXPLORE, PASS)
+
+
+async def test_the_other_pages_use_the_names_from_the_contracts(saved_ai):
+    signals = [
+        Signal("website", "https://a.com/", "ok", HOLDS),
+        Signal("terms", "https://a.com/t", "ok", OWNS),
+    ]
+    contract = found(OWNS, "rights", asset="customer_content", claim="customers own the recordings")
+    saved_ai.answers["FoundFacts"] = {"facts": [contract.model_dump()]}
+    await extract.extract_facts("Acme", "a.com", "", signals)
+    first, second = [prompt for name, prompt in saved_ai.asked if name == "FoundFacts"]
+    assert OWNS in first and HOLDS not in first
+    assert "customer_content: customers own the recordings" in second
+
+
+async def test_the_same_records_under_two_names_become_one_asset(saved_ai):
+    """Stripe: a page calls the payments its own, the contract says they are the customers'."""
+    facts = check(
+        found(HOLDS, "data", asset="own_operations"),
+        found(OWNS, "rights", document=1, direction="against", asset="customer_content"),
+        documents=(PAGE, TERMS),
+    ).facts
+    assert extract.labels_disagree(facts)
+    saved_ai.answers["Relabels"] = {
+        "changes": [
+            {"fact": 1, "asset": "customer_content"},
+            {"fact": 2, "asset": "own_operations"},  # The contract's own label never changes.
+        ]
+    }
+    await extract.match_labels(facts)
+    assert [fact.asset for fact in facts] == ["customer_content", "customer_content"]
+    assert not extract.labels_disagree(facts)
+
+
+async def test_text_and_verdict_agree_after_the_rules_change_the_verdict(saved_ai):
+    saved_ai.answers |= {"Judgment": answer("PASS", [1, 2]), "Doubts": {"doubts": []}}
+    report = await judge.judge("Acme", "", copy.deepcopy(GOOD_FACTS), TODAY)
+    prompts = [prompt for name, prompt in saved_ai.asked if name == "Judgment"]
+    assert report.verdict == "EXPLORE" and report.corrected
+    assert "already settled" not in prompts[0]  # The first answer is free.
+    assert "already settled by fixed rules: EXPLORE" in prompts[-1]
+
+
+async def test_usage_statistics_are_never_offered_to_the_judge(saved_ai):
+    usage = check(
+        found(HOLDS, "data"), found(OWNS, "rights", asset="service_telemetry"),
+        documents=(Signal("terms", "u", "ok", f"{HOLDS}. {OWNS}"),),
+    ).facts  # fmt: skip
+    saved_ai.answers |= {"Judgment": answer("EXPLORE", [1]), "Doubts": {"doubts": []}}
+    await judge.judge("Acme", "", usage, TODAY)
+    prompt = next(prompt for name, prompt in saved_ai.asked if name == "Judgment")
+    assert HOLDS in prompt and OWNS not in prompt

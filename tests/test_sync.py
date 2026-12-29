@@ -191,3 +191,16 @@ def test_a_stopped_job_is_retried_three_times_then_fails(database):
         database.execute("UPDATE jobs SET lease_expires_at = now() - interval '1 second'")
     assert store.claim_job(database) is None
     assert count(database, "jobs", "status = 'failed'") == 1
+
+
+def test_a_second_name_for_a_known_website_does_not_rename_it(database, fake_sheet):
+    row = fake_sheet.add("Acme", "acme.com")
+    run_sync("test")
+    fake_sheet.add("Acme Pricing Page", "https://acme.com/pricing")
+    run_sync("test")
+    assert database.execute("SELECT name FROM companies").fetchall() == [("Acme",)]
+    fake_sheet.rows.pop()
+    row["Company"] = "Acme Health"  # Its own row may rename it.
+    run_sync("test")
+    run_sync("test")
+    assert database.execute("SELECT name FROM companies").fetchall() == [("Acme Health",)]
