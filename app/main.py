@@ -200,27 +200,27 @@ def sheet_was_edited(body: Annotated[dict, Body()]) -> dict:
 
 
 @app.post("/api/work", dependencies=[Depends(access.caller)])
-def work(left: int = 1) -> dict:
+def work(left: int = 1, run: int | None = None) -> dict:
     """Handles one company, then starts a new request for the next one."""
-    result = worker.work_once()
+    result = worker.work_once(run)
     if result["more"] and left > 1:
-        start_worker(min(left, JOBS_PER_RUN) - 1)
+        start_worker(min(left, JOBS_PER_RUN) - 1, run)
     return result
 
 
 def sync_and_work(started_by: str, run_id: int | None = None) -> dict:
     result = sync.run_sync(started_by, run_id)
     if result["more"]:
-        start_worker(JOBS_PER_RUN)
+        start_worker(JOBS_PER_RUN, result["run"])
     return result
 
 
-def start_worker(left: int) -> None:
+def start_worker(left: int, run: int | None) -> None:
     """Sends the request and does not wait for the answer, which comes minutes later."""
     try:
         response = httpx.post(
             f"{report.app_url()}/api/work",
-            params={"left": left},
+            params={"left": left} | ({"run": run} if run else {}),
             headers={"Authorization": f"Bearer {access.worker_token()}"},
             timeout=httpx.Timeout(20, read=3),
         )

@@ -34,9 +34,10 @@ jobs:
           # On its own line, so that a failure here turns the run red.
           sheet=$(call '/api/sync?work=false') || { echo "The Sheet could not be read: $sheet"; exit 1; }
           echo "Sheet: $sheet"
+          run=$(jq -r .run <<< "$sheet")
           for number in $(seq "$JOBS_PER_RUN"); do
             # One company that breaks must not stop the ones after it.
-            result=$(call /api/work) || { echo "Company $number: no answer: $result"; continue; }
+            result=$(call "/api/work?run=$run") || { echo "Company $number: no answer: $result"; continue; }
             echo "Company $number: $result"
             case $(jq -r .state <<< "$result") in
               idle|waiting) break ;;

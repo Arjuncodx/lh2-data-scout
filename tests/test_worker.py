@@ -108,15 +108,15 @@ def test_the_queue_drives_itself_and_stops_at_the_limit(database, fake_sheet, mo
     monkeypatch.setenv("SYNC_TOKEN", "good")
     monkeypatch.setenv("SHEET_SCRIPT_SECRET", "secret")
     started = []
-    monkeypatch.setattr(main, "start_worker", started.append)
+    monkeypatch.setattr(main, "start_worker", lambda left, run: started.append((left, run)))
     fake_sheet.add("Acme", "acme.com")
     client = TestClient(main.app)
     client.post("/api/sync", headers={"Authorization": "Bearer good"})
-    monkeypatch.setattr(worker, "work_once", lambda: {"state": "done", "more": True})
+    monkeypatch.setattr(worker, "work_once", lambda run: {"state": "done", "more": True})
     own = {"Authorization": f"Bearer {access.worker_token()}"}
-    client.post("/api/work?left=500", headers=own)
-    client.post("/api/work?left=1", headers=own)
-    assert started == [8, 7]
+    client.post("/api/work?left=500&run=1", headers=own)
+    client.post("/api/work?left=1&run=1", headers=own)
+    assert started == [(8, 1), (7, 1)]
     assert client.post("/api/work").status_code == 401
 
 

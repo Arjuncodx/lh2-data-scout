@@ -19,14 +19,14 @@ log = logging.getLogger(__name__)
 one_at_a_time = threading.Lock()  # Two browsers do not fit in the memory of one container.
 
 
-def work_once() -> dict:
+def work_once(run_id: int | None = None) -> dict:
     """Handles one job. Says "busy" if this container is already working, "idle" if none is left."""
     if not one_at_a_time.acquire(blocking=False):
         return {"state": "busy", "more": False}
     try:
         started = time.monotonic()
         with store.connect() as conn:
-            job = store.claim_job(conn)
+            job = store.claim_job(conn, run_id)
             if job is None:
                 return {"state": "idle", "more": False}
             name, _ = store.read_company(conn, job.company_id)

@@ -1,7 +1,7 @@
 """Turns a saved result into the short text of one row in the Sheet."""
 
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app.score import PASS, STRENGTH
 
@@ -88,15 +88,21 @@ def evidence_text(facts: list[dict], judgment: dict) -> str:
 
 def history_row(run: dict) -> list[str]:
     """One line of the Run_History tab: the columns are named in apps_script/Code.gs."""
-    finished = run["finished_at"] if not run["unfinished"] else None
+    finished = clock(run["finished_at"]) if run["finished_at"] else "stopped halfway"
+    if run["unfinished"] or (not run["finished_at"] and is_recent(run["started_at"])):
+        finished = "still working"
     return [
         str(run["id"]),
         run["started_by"],
         clock(run["started_at"]),
-        clock(finished) if finished else "still working",
+        finished,
         *(str(run[name]) for name in ("sheet_rows", "queued", "done", "failed")),
         run["problem"] or (f"{run['put_back']} put back in the queue" if run["put_back"] else ""),
     ]
+
+
+def is_recent(moment: datetime) -> bool:
+    return datetime.now(UTC) - moment < timedelta(minutes=10)
 
 
 def clock(moment: datetime) -> str:

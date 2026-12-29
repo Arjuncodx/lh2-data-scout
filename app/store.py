@@ -211,8 +211,11 @@ def mark_synced(conn: psycopg.Connection, synced: set[str], unsynced: set[str]) 
     )
 
 
-def claim_job(conn: psycopg.Connection) -> Job | None:
-    """Takes one job. Two workers can never take the same one, because of SKIP LOCKED."""
+def claim_job(conn: psycopg.Connection, run_id: int | None = None) -> Job | None:
+    """Takes one job. Two workers can never take the same one, because of SKIP LOCKED.
+
+    Jobs that never waited go first, so that one company cannot hold up all the others.
+    """
     conn.execute(
         "UPDATE jobs SET status = 'failed', lease_expires_at = NULL, finished_at = now(), "
         "problem = 'stopped halfway three times' "
@@ -221,12 +224,12 @@ def claim_job(conn: psycopg.Connection) -> Job | None:
     )
     row = conn.execute(
         "UPDATE jobs SET status = 'running', attempts = attempts + 1, wait_until = NULL, "
-        "run_id = (SELECT max(id) FROM runs), "
+        "run_id = coalesce(%s, (SELECT max(id) FROM runs)), "
         "lease_expires_at = now() + make_interval(secs => %s) "
         f"WHERE id = (SELECT id FROM jobs WHERE {READY} "
-        "ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) "
+        "ORDER BY wait_until NULLS FIRST, id LIMIT 1 FOR UPDATE SKIP LOCKED) "
         "RETURNING id, company_id, attempts",
-        (LEASE_SECONDS,),
+        (run_id, LEASE_SECONDS),
     ).fetchone()
     return Job(*row) if row else None
 

@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 
-from app import sheet, store
+from app import report, sheet, store
 from app.main import app
 from app.sync import run_sync, show_history
 
@@ -111,6 +111,33 @@ def test_a_run_that_stopped_at_the_ai_limit_is_not_still_working(database, fake_
     show_history(database)
     line = fake_sheet.history["1"]
     assert "UTC" in line[3] and line[-1] == "1 put back in the queue"
+
+
+def test_a_run_that_was_killed_does_not_look_busy_for_ever(database):
+    store.start_run(database, "schedule")
+    (run,) = store.read_runs(database)
+    assert report.history_row(run)[3] == "still working"
+    database.execute("UPDATE runs SET started_at = now() - interval '1 hour'")
+    (run,) = store.read_runs(database)
+    assert report.history_row(run)[3] == "stopped halfway"
+
+
+def test_a_company_that_waits_for_the_ai_lets_the_others_go_first(database, fake_sheet):
+    for name in ("alpha", "bravo"):
+        fake_sheet.add(name, f"{name}.com")
+    run_sync("test")
+    first = store.claim_job(database)
+    store.put_back(database, first, "AI limit", minutes=0, attempts=0)
+    assert store.claim_job(database).id != first.id
+    assert store.claim_job(database).id == first.id
+
+
+def test_a_job_belongs_to_the_run_that_started_it(database, fake_sheet):
+    fake_sheet.add("Acme", "acme.com")
+    ours = run_sync("schedule")["run"]
+    run_sync("sheet clock")
+    store.claim_job(database, ours)
+    assert count(database, "jobs", f"run_id = {ours}") == 1
 
 
 def test_a_corrected_website_replaces_the_old_job(database, fake_sheet):

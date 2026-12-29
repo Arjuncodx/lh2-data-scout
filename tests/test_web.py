@@ -66,7 +66,7 @@ def test_programs_get_the_full_evidence_but_no_page_text(client):
 
 def test_the_run_button_works_only_every_two_minutes(client, database, monkeypatch):
     started = []
-    monkeypatch.setattr(main, "start_worker", started.append)
+    monkeypatch.setattr(main, "start_worker", lambda left, _: started.append(left))
     assert client.post("/run").headers["location"] == "/?message=wait"
     database.execute("UPDATE runs SET started_at = now() - interval '3 minutes'")
     assert client.post("/run").headers["location"] == "/?message=started"
