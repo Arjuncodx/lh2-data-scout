@@ -4,8 +4,9 @@
  * Every request must be signed with SHEET_SCRIPT_SECRET. This is a standalone project,
  * so people who can edit the Sheet cannot open this code or its settings.
  *
- * Script properties: SPREADSHEET_ID, SHEET_SCRIPT_SECRET, APP_URL
+ * Script properties: SPREADSHEET_ID, SHEET_SCRIPT_SECRET
  */
+const APP_URL = 'https://lh2-data-scout.vercel.app';
 const SHEET_NAME = 'Companies';
 const HEADERS = [
   'Company', 'Website', 'Status', 'Verdict', 'Confidence', 'Why', 'Evidence',
@@ -70,7 +71,7 @@ function onSheetEdit(event) {
   Utilities.sleep((onlyName ? 20 : 3) * 1000);
   if (properties.getProperty('LAST_EDIT') !== thisEdit) return;
 
-  const answer = UrlFetchApp.fetch(property_('APP_URL') + '/api/sheet-edit', {
+  const answer = UrlFetchApp.fetch(APP_URL + '/api/sheet-edit', {
     method: 'post',
     contentType: 'application/json',
     payload: JSON.stringify(sign_(JSON.stringify({ action: 'sync' }))),

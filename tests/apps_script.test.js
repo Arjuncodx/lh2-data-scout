@@ -39,7 +39,7 @@ beforeEach(() => {
   calls = [];
   whileSleeping = () => {};
   onFlush = () => {};
-  properties = { SHEET_SCRIPT_SECRET: SECRET, SPREADSHEET_ID: 'sheet', APP_URL: 'https://app.test' };
+  properties = { SHEET_SCRIPT_SECRET: SECRET, SPREADSHEET_ID: 'sheet' };
   const book = {
     getSheets: () => [sheet],
     getSheetByName: (name) => (name === 'Companies' ? sheet : history && historySheet),
@@ -173,7 +173,7 @@ test('an edited company starts one signed sync', () => {
   read();
   addRow('Acme', 'acme.example');
   edit(2, 1);
-  assert.equal(calls[0].url, 'https://app.test/api/sheet-edit');
+  assert.equal(calls[0].url, 'https://lh2-data-scout.vercel.app/api/sheet-edit');
   const { timestamp, payload, signature } = JSON.parse(calls[0].payload);
   assert.equal(
     signature, crypto.createHmac('sha256', SECRET).update(`${timestamp}.${payload}`).digest('hex'));
