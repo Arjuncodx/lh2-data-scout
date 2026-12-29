@@ -63,6 +63,7 @@ function setup() {
   history.getRange(1, 1, 1, HISTORY_HEADERS.length).setBackground('#1d2b28').setFontColor('#ffffff');
   ScriptApp.getProjectTriggers().forEach((trigger) => ScriptApp.deleteTrigger(trigger));
   ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(property_('SPREADSHEET_ID')).onEdit().create();
+  ScriptApp.newTrigger('onClock').timeBased().everyMinutes(30).create();
   console.log('Ready: ' + sheet.getName());
 }
 
@@ -102,10 +103,19 @@ function onSheetEdit(event) {
   Utilities.sleep((onlyName ? 20 : 3) * 1000);
   if (properties.getProperty('LAST_EDIT') !== thisEdit) return;
 
+  callApp_('sync');
+}
+
+/** A second clock, because GitHub may start its schedule late or skip it. */
+function onClock() {
+  callApp_('clock');
+}
+
+function callApp_(action) {
   const answer = UrlFetchApp.fetch(APP_URL + '/api/sheet-edit', {
     method: 'post',
     contentType: 'application/json',
-    payload: JSON.stringify(sign_(JSON.stringify({ action: 'sync' }))),
+    payload: JSON.stringify(sign_(JSON.stringify({ action }))),
     muteHttpExceptions: true,
   });
   console.log('Sync answered ' + answer.getResponseCode());

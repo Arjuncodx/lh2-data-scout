@@ -218,3 +218,10 @@ test('a run gets one line, which is updated later', () => {
   assert.equal(history.length, 3);
   assert.deepEqual([history[1][3], history[2][0], history[2][8]], ['b', '2', "'=HACK()"]);
 });
+
+test('the clock sends its own signed call, so the history can name it', () => {
+  script.onClock();
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].url.endsWith('/api/sheet-edit'));
+  assert.equal(JSON.parse(JSON.parse(calls[0].payload).payload).action, 'clock');
+});

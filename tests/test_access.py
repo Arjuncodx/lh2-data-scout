@@ -73,7 +73,9 @@ def test_every_other_token_is_refused(client, token):
 def test_a_signed_edit_starts_a_sync(client):
     body = access.sign(json.dumps({"action": "sync"}))
     assert client.post("/api/sheet-edit", json=body).status_code == 200
-    assert client.started == ["sheet edit"]
+    body = access.sign(json.dumps({"action": "clock"}))
+    assert client.post("/api/sheet-edit", json=body).status_code == 200
+    assert client.started == ["sheet edit", "sheet clock"]
 
 
 @pytest.mark.parametrize(

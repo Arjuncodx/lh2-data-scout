@@ -44,7 +44,7 @@ This is agreement with a small set of difficult companies. It is not an accuracy
 ```mermaid
 flowchart TB
     Person([A person edits a row]) --> Sheet[(Google Sheet)]
-    Clock([GitHub Actions, every 30 minutes]) --> Queue
+    Clock([GitHub Actions and a timer in the Sheet's script]) --> Queue
     Sheet -- signed call --> Queue[Queue in Postgres]
     Queue --> Collect[1. Collect: an AI plans what to read]
     Collect --> Extract[2. Extract: facts with quotes]
@@ -106,7 +106,7 @@ flowchart TB
 | Hosting | Vercel, one Docker image | Runs the app and a real browser on the free plan |
 | AI | Gemini reads and judges, Groq challenges | One provider's limit does not stop everything, and a model does not check its own work |
 | Sheet access | Signed Apps Script | It can open this one Sheet only. The key is not in the Sheet or its script |
-| Schedule | GitHub Actions with OIDC | A short-lived identity from GitHub, so no password is stored there |
+| Schedule | GitHub Actions with OIDC, and a timer in the Apps Script | GitHub gives a short-lived identity, so no password is stored there. Its schedule can be late or skip a run, so a second clock asks every 30 minutes too. `Run_History` names which one started a run |
 
 ## What I would build next
 

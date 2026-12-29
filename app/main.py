@@ -194,9 +194,9 @@ def sync_now(who: Annotated[str, Depends(access.caller)], work: bool = True) -> 
 
 @app.post("/api/sheet-edit")
 def sheet_was_edited(body: Annotated[dict, Body()]) -> dict:
-    """The script behind the Google Sheet calls this when somebody edits a company."""
-    access.read_signed(body)
-    return sync_and_work("sheet edit")
+    """The script behind the Google Sheet calls this after an edit, and every 30 minutes."""
+    call = access.read_signed(body)
+    return sync_and_work("sheet clock" if call.get("action") == "clock" else "sheet edit")
 
 
 @app.post("/api/work", dependencies=[Depends(access.caller)])
