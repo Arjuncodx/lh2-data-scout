@@ -1,0 +1,137 @@
+"""Collects every signal for one company. One broken source never stops the others."""
+
+import asyncio
+import contextlib
+import os
+from collections.abc import AsyncIterator, Coroutine
+from dataclasses import dataclass, field
+
+import httpx
+from playwright.async_api import async_playwright
+
+from app import feeds, filings, research
+from app.evidence import Signal
+from app.pages import BOT_NAME, SiteReader
+from app.safety import SafeProxy
+
+SITE_SECONDS = 110
+FEED_SECONDS = 30
+MAX_BYTES = 15_000_000
+
+
+class TooLarge(httpx.HTTPError):
+    pass
+
+
+@dataclass
+class Findings:
+    identity: str = ""
+    signals: list[Signal] = field(default_factory=list)
+
+
+@contextlib.asynccontextmanager
+async def safe_client(proxy_url: str) -> AsyncIterator[httpx.AsyncClient]:
+    async def limit_size(response: httpx.Response) -> None:
+        if int(response.headers.get("content-length") or 0) > MAX_BYTES:
+            raise TooLarge("the answer is too large")
+
+    # Some public services ask bots for a contact. It is a setting, so it is never in the code.
+    contact = os.environ.get("BOT_CONTACT", "")
+    async with httpx.AsyncClient(
+        proxy=proxy_url,
+        headers={"User-Agent": f"{BOT_NAME}/1.0 {contact}".strip()},
+        follow_redirects=True,
+        timeout=20,
+        trust_env=False,
+        event_hooks={"response": [limit_size]},
+    ) as client:
+        yield client
+
+
+async def collect(name: str, domain: str) -> Findings:
+    async with SafeProxy() as proxy, safe_client(proxy.url) as client:
+        headlines = asyncio.create_task(within(FEED_SECONDS, feeds.find_news(client, name)))
+        filing = asyncio.create_task(within(FEED_SECONDS, filings.read_annual_report(client, name)))
+        findings, reader = await read_web(client, proxy.url, name, domain, headlines)
+        # The site comes first, because it links to the company's own job board.
+        addresses = [*reader.links, *reader.embeds] if reader else []
+        jobs = await within(FEED_SECONDS, feeds.read_jobs(client, name, domain, addresses))
+        findings.signals += jobs or [
+            Signal("jobs", "", "failed", detail="job boards did not answer")
+        ]
+        findings.signals += await filing
+    if not any(signal.kind == "news" for signal in findings.signals):
+        findings.signals.append(Signal("news", "", "empty", detail="no news about this company"))
+    return findings
+
+
+async def read_web(
+    client: httpx.AsyncClient, proxy_url: str, name: str, domain: str, headlines: asyncio.Task
+) -> tuple[Findings, SiteReader | None]:
+    """The website and the news, in two rounds. Whatever is finished in time is kept."""
+    findings, reader = Findings(), None
+    problem = ""
+    try:
+        async with async_playwright() as playwright:
+            # /dev/shm is tiny in most containers; without the first flag big pages crash.
+            browser = await playwright.chromium.launch(
+                args=[
+                    "--disable-dev-shm-usage",
+                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                ],
+                proxy={"server": proxy_url},
+            )
+            try:
+                async with (
+                    asyncio.timeout(SITE_SECONDS),
+                    SiteReader(browser, client, proxy_url) as r,
+                ):
+                    reader = r
+                    await research_site(reader, findings, name, domain, headlines)
+            finally:
+                await browser.close()
+    except Exception as error:  # noqa: BLE001 - a crash must not lose the pages we already have.
+        problem = type(error).__name__
+    findings.signals = reader.signals if reader else []
+    if not findings.signals:
+        failed = Signal("website", f"https://{domain}/", "failed", detail=problem or "not read")
+        findings.signals.append(failed)
+    return findings, reader
+
+
+async def research_site(
+    reader: SiteReader, findings: Findings, name: str, domain: str, headlines: asyncio.Task
+) -> None:
+    home = await reader.read_home(domain)
+    if home.status == "ok":
+        await reader.add_sitemap(home.url)
+        findings.identity, pages = await research.plan_first(name, home, reader.links)
+        await reader.read_all(pages)
+    known = findings.identity or f"the company whose website is {domain}"
+    pages, news = await research.plan_deeper(
+        name, known, reader.signals, reader.links if home.status == "ok" else {}, await headlines
+    )
+    await reader.read_all(pages + [("news", item.url) for item in news])
+    add_headlines(reader.signals, news)
+
+
+def add_headlines(signals: list[Signal], news: list[Signal]) -> None:
+    """Gives each opened article its date and headline. If it did not open, keeps the headline."""
+    opened = {signal.url: signal for signal in signals if signal.kind == "news"}
+    for item in news:
+        article = opened.get(item.url)
+        if article is None:
+            continue  # It redirected to another address; the article text is still saved.
+        article.published_at, article.source = item.published_at, item.source
+        if article.status == "ok":
+            article.text = f"{item.text}\n{article.text}"[:8_000]
+        else:
+            article.detail = f"headline only: {article.detail}"
+            article.status, article.text = "ok", item.text
+
+
+async def within(seconds: float, work: Coroutine) -> list[Signal]:
+    try:
+        return await asyncio.wait_for(work, seconds)
+    except Exception:  # noqa: BLE001 - this source failed, the others go on.
+        return []

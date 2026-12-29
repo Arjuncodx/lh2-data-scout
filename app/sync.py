@@ -1,22 +1,40 @@
 """One sync: read the Sheet, queue what is new, then make the Sheet match the database."""
 
-from app import sheet, store
+from app import report, sheet, store
 from app.website import domain_of
 
 
-def run_sync() -> dict:
+def run_sync(started_by: str) -> dict:
     with store.connect() as conn:
-        with conn.transaction():
-            store.lock_sync(conn)
-            conn.execute(store.SCHEMA)
-            rows = sheet.read()
-            save_rows(conn, rows)
-            queued = store.update_queue(conn)
-        # The new jobs are saved by now, so a failed write below cannot lose them.
-        with conn.transaction():
-            store.lock_sync(conn)
-            written, unsynced, problem = restore_sheet(conn, rows)
-    result = {"ok": not unsynced, "rows": len(rows), "queued": queued, "written": written}
+        store.prepare(conn)
+        run_id = store.start_run(conn, started_by)
+        rows: list[dict[str, str]] = []
+        queued = written = unsynced = 0
+        problem = "stopped halfway"
+        try:
+            with conn.transaction():
+                store.lock_sync(conn)
+                rows = sheet.read()
+                save_rows(conn, rows)
+                queued = store.update_queue(conn)
+            # The new jobs are saved by now, so a failed write below cannot lose them.
+            with conn.transaction():
+                store.lock_sync(conn)
+                written, unsynced, problem = restore_sheet(conn, rows)
+        except sheet.SheetError as error:
+            problem = str(error)
+            raise
+        finally:
+            store.finish_run(conn, run_id, len(rows), queued, problem)
+        more = store.has_ready_job(conn)
+    result = {
+        "ok": not unsynced,
+        "run": run_id,
+        "rows": len(rows),
+        "queued": queued,
+        "written": written,
+        "more": more,
+    }
     if unsynced:
         result |= {"unsynced": unsynced, "problem": problem or "some rows moved during the write"}
     return result
@@ -34,12 +52,15 @@ def save_rows(conn, rows: list[dict[str, str]]) -> None:
 
 def restore_sheet(conn, rows: list[dict[str, str]]) -> tuple[int, int, str]:
     """Writes only the cells that differ, which also repairs cells somebody typed over."""
-    wanted = store.read_statuses(conn)
-    updates = {
-        row["Row ID"]: {"Status": wanted[row["Row ID"]]}
-        for row in rows
-        if row["Row ID"] in wanted and row["Status"] != wanted[row["Row ID"]]
-    }
+    results = store.read_results(conn)
+    facts = store.read_facts(conn, [r["verdict_id"] for r in results if r["verdict_id"]])
+    wanted = {r["row_id"]: report.make_cells(r, facts.get(r["verdict_id"], [])) for r in results}
+    updates = {}
+    for row in rows:
+        cells = wanted.get(row["Row ID"], {})
+        different = {name: text for name, text in cells.items() if row.get(name, "") != text}
+        if different:
+            updates[row["Row ID"]] = different
     written: set[str] = set()
     problem = ""
     if updates:

@@ -1,11 +1,14 @@
+import asyncio
+import contextlib
 import os
+import re
 import uuid
 
 import psycopg
 import pytest
 from psycopg import sql
 
-from app import sheet, store
+from app import llm, safety, sheet, store
 
 
 @pytest.fixture
@@ -20,9 +23,22 @@ def database(monkeypatch):
         admin.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
         monkeypatch.setenv("DATABASE_URL", f"{url}?options=-csearch_path%3D{name}")
         with store.connect() as conn:
-            conn.execute(store.SCHEMA)
+            store.prepare(conn)
             yield conn
         admin.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
+
+
+COLUMNS = (
+    "Status",
+    "Verdict",
+    "Confidence",
+    "Why",
+    "Evidence",
+    "Follow-up question",
+    "Environment fit",
+    "Last checked",
+    "Dossier link",
+)
 
 
 class FakeSheet:
@@ -34,7 +50,7 @@ class FakeSheet:
         self.write_error = ""
 
     def add(self, company: str, website: str = "") -> dict[str, str]:
-        row = {"Company": company, "Website": website, "Status": "", "Row ID": ""}
+        row = {"Company": company, "Website": website, "Row ID": ""} | dict.fromkeys(COLUMNS, "")
         self.rows.append(row)
         return row
 
@@ -62,3 +78,53 @@ def fake_sheet(monkeypatch):
     monkeypatch.setattr(sheet, "read", fake.read)
     monkeypatch.setattr(sheet, "write", fake.write)
     return fake
+
+
+@pytest.fixture
+def saved_ai(monkeypatch):
+    """Plays back saved answers, by the kind of answer. Tests never call a real AI."""
+    answers: dict[str, dict | Exception] = {}
+    asked: list[tuple[str, str]] = []
+
+    async def ask(models, system, prompt, shape, think=False):
+        asked.append((shape.__name__, prompt))
+        answer = answers.get(shape.__name__, llm.LLMUnavailable("no saved answer"))
+        if isinstance(answer, Exception):
+            raise answer
+        return shape.model_validate(answer), models[0]
+
+    monkeypatch.setattr(llm, "ask", ask)
+    ask.answers, ask.asked = answers, asked
+    return ask
+
+
+@pytest.fixture
+async def test_site(monkeypatch):
+    """A real local web server. The proxy sends every *.test address to it, and nothing else."""
+    pages: dict[str, tuple[int, dict[str, str], str]] = {}
+
+    async def serve(reader, writer):
+        with contextlib.suppress(ConnectionError, asyncio.IncompleteReadError):
+            head = (await reader.readuntil(b"\r\n\r\n")).decode()
+            host = re.search(r"(?im)^host: ([^\s:]+)", head)[1]
+            status, headers, body = pages.get(host + head.split(" ")[1], (404, {}, "nothing here"))
+            headers = {"Content-Type": "text/html; charset=utf-8"} | headers
+            lines = [f"HTTP/1.1 {status} X", *(f"{k}: {v}" for k, v in headers.items())]
+            answer = body.encode()
+            lines += [f"Content-Length: {len(answer)}", "Connection: close", "", ""]
+            writer.write("\r\n".join(lines).encode() + answer)
+            await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    connect = safety.SafeProxy._connect
+
+    async def connect_to_tests(self, host, wanted_port):
+        if host.endswith(".test") and wanted_port == 80:
+            return await asyncio.open_connection("127.0.0.1", port)
+        return await connect(self, host, wanted_port)
+
+    monkeypatch.setattr(safety.SafeProxy, "_connect", connect_to_tests)
+    yield pages
+    server.close()

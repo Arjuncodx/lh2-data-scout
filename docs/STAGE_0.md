@@ -1,5 +1,7 @@
 # Stage 0: hosting test
 
+> This page is the record of a finished test. The test code was removed afterwards; it is in the Git history at commit `fe8357b`.
+
 This small app answers one question before we build anything bigger: can Vercel's free plan run our pipeline?
 
 ## Deploy

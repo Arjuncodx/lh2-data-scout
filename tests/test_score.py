@@ -1,0 +1,156 @@
+from datetime import date
+from itertools import permutations
+
+import pytest
+
+from app.score import (
+    EXPLORE,
+    PASS,
+    PURSUE,
+    UNSURE,
+    Fact,
+    biggest_gap,
+    evidence_score,
+    settle,
+    weigh,
+    weigh_best_asset,
+)
+
+TODAY = date(2026, 12, 30)
+
+
+def fact(number, question, direction="for", strength="strong", kind="website", source="", **more):
+    return Fact(
+        number, question, direction, strength, "", "", kind, "", source or f"page {number}", **more
+    )
+
+
+# The example from PLAN.md.
+EXAMPLE = [
+    fact(1, "data", strength="strong", source="product"),
+    fact(2, "data", strength="moderate", source="product"),
+    fact(3, "scarcity", strength="moderate"),
+    fact(4, "compliance", strength="moderate", kind="privacy"),
+    fact(5, "timing", strength="weak", kind="news", day=date(2026, 12, 1)),
+]
+
+
+def test_the_worked_example_gives_50_percent():
+    weighed = weigh(EXAMPLE, TODAY)
+    assert evidence_score(EXPLORE, weighed) == pytest.approx(0.496, abs=0.001)
+    assert biggest_gap(weighed) == "rights"
+
+
+def test_removing_support_lowers_the_score():
+    whole = evidence_score(EXPLORE, weigh(EXAMPLE, TODAY))
+    for left_out in EXAMPLE:
+        rest = [f for f in EXAMPLE if f is not left_out]
+        assert evidence_score(EXPLORE, weigh(rest, TODAY)) < whole
+
+
+def test_the_order_of_facts_does_not_matter():
+    scores = {
+        round(evidence_score(EXPLORE, weigh(list(p), TODAY)), 9) for p in permutations(EXAMPLE)
+    }
+    assert len(scores) == 1
+
+
+def test_repeats_from_one_source_count_less_than_separate_sources():
+    same = weigh([fact(1, "data", source="a"), fact(2, "data", source="a")], TODAY)
+    separate = weigh([fact(1, "data", source="a"), fact(2, "data", source="b")], TODAY)
+    assert same["data"].supports < separate["data"].supports
+
+
+def test_old_timing_counts_half():
+    new, old = (
+        weigh([fact(1, "timing", kind="news", day=day)], TODAY)["timing"].supports
+        for day in (date(2026, 6, 1), date(2025, 6, 1))
+    )
+    assert old == new / 2
+
+
+def test_no_facts_score_zero_without_an_error():
+    weighed = weigh([], TODAY)
+    assert [evidence_score(v, weighed) for v in (PURSUE, EXPLORE, PASS, UNSURE)] == [0, 0, 0, 0]
+    assert settle(PURSUE, [], weighed, set())[0] == UNSURE
+
+
+STRONG_COMPANY = [
+    fact(1, "data", kind="filing", asset="own_operations"),
+    fact(2, "rights", kind="filing", asset="own_operations"),
+    fact(3, "scarcity", kind="filing", asset="own_operations"),
+]
+
+
+def decide(facts, chosen, route=frozenset({2})):
+    asset, weighed = weigh_best_asset(facts, TODAY)
+    return (asset, *settle(chosen, facts, weighed, set(route)))
+
+
+def test_pursue_needs_a_verified_route():
+    assert decide(STRONG_COMPANY, PURSUE)[1] == PURSUE
+    _, verdict, _, corrected = decide(STRONG_COMPANY, PURSUE, route=())
+    assert (verdict, bool(corrected)) == (EXPLORE, True)
+
+
+@pytest.mark.parametrize("kind", ["jobs", "news"])
+def test_a_job_post_or_news_story_never_proves_rights(kind):
+    facts = [*STRONG_COMPANY]
+    facts[1] = fact(2, "rights", kind=kind, asset="own_operations")
+    assert decide(facts, PURSUE)[1] == EXPLORE
+
+
+def test_evidence_against_rights_blocks_pursue_and_never_raises_its_score():
+    before = decide(STRONG_COMPANY, PURSUE)[2]
+    against = fact(4, "rights", "against", "weak", kind="terms", asset="own_operations")
+    assert decide([*STRONG_COMPANY, against], PURSUE)[2] < before
+    stronger = [fact(n, "rights", "against", kind="terms", asset="own_operations") for n in (4, 5)]
+    assert decide([*STRONG_COMPANY, *stronger], PURSUE)[1] != PURSUE
+
+
+def test_a_court_order_against_the_data_blocks_pursue():
+    order = fact(4, "compliance", "against", kind="filing")
+    assert decide([*STRONG_COMPANY, order], PURSUE)[1] == EXPLORE
+
+
+# Linear: customers own the valuable records, and the company owns only usage statistics.
+CUSTOMERS_OWN_IT = [
+    fact(1, "data", asset="customer_content"),
+    fact(2, "rights", "against", kind="terms", asset="customer_content"),
+    fact(3, "rights", "for", kind="terms", asset="service_telemetry"),
+    fact(4, "data", strength="moderate", kind="terms", asset="service_telemetry"),
+]
+
+
+def test_owning_usage_statistics_does_not_cancel_that_customers_own_the_records():
+    asset, verdict, score, corrected = decide(CUSTOMERS_OWN_IT, PASS)
+    assert (asset, verdict, corrected) == ("customers' data", PASS, "")
+    assert score > 0.8
+    assert decide(CUSTOMERS_OWN_IT, PURSUE, route={3})[1] == PASS
+
+
+def test_customers_owning_their_records_does_not_block_the_companys_own_data():
+    facts = [
+        *CUSTOMERS_OWN_IT,
+        fact(5, "data", asset="own_operations"),
+        fact(6, "rights", kind="terms", asset="own_operations"),
+    ]
+    asset, verdict, *_ = decide(facts, PURSUE, route={6})
+    assert (asset, verdict) == ("its own data", PURSUE)
+
+
+def test_a_clear_pass_is_pass_even_if_we_know_little_else():
+    blocker = [fact(1, "data", "against"), fact(2, "data", "against")]
+    assert decide(blocker, PASS)[1] == PASS
+
+
+def test_missing_information_never_becomes_pass():
+    assert decide([fact(1, "data", asset="own_operations")], PASS)[1] != PASS
+
+
+def test_weak_evidence_is_not_enough_for_any_verdict():
+    assert decide([fact(1, "data", strength="weak", kind="news")], EXPLORE)[1] == UNSURE
+
+
+def test_plenty_of_evidence_is_never_called_insufficient():
+    assert decide(STRONG_COMPANY, UNSURE)[1] == EXPLORE

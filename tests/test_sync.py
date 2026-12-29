@@ -9,21 +9,25 @@ from app.main import app
 from app.sync import run_sync
 
 
+def summary(result):
+    return result["rows"], result["queued"], result["written"]
+
+
 def count(conn, table, where="true"):
     return conn.execute(f"SELECT count(*) FROM {table} WHERE {where}").fetchone()[0]
 
 
 def test_a_new_row_gets_an_id_and_a_queued_status(database, fake_sheet):
     row = fake_sheet.add("Acme", "https://www.acme.com/")
-    assert run_sync() == {"ok": True, "rows": 1, "queued": 1, "written": 1}
+    assert summary(run_sync("test")) == (1, 1, 1)
     assert row["Row ID"] and row["Status"] == "Queued"
     assert count(database, "sheet_rows", "synced_at IS NOT NULL") == 1
 
 
 def test_a_second_sync_changes_nothing(database, fake_sheet):
     fake_sheet.add("Acme", "acme.com")
-    run_sync()
-    assert run_sync() == {"ok": True, "rows": 1, "queued": 0, "written": 0}
+    run_sync("test")
+    assert summary(run_sync("test")) == (1, 0, 0)
     assert len(fake_sheet.writes) == 1
     assert [count(database, t) for t in ("companies", "sheet_rows", "jobs")] == [1, 1, 1]
 
@@ -44,7 +48,7 @@ def test_two_syncs_at_once_create_no_duplicates(database, fake_sheet, monkeypatc
 
     monkeypatch.setattr(sheet, "read", watched_read)
     with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(lambda _: run_sync(), range(2)))
+        results = list(pool.map(lambda _: run_sync("test"), range(2)))
     assert overlaps == [False, False]
     assert sorted(result["queued"] for result in results) == [0, 5]
     assert [count(database, t) for t in ("companies", "sheet_rows", "jobs")] == [5, 5, 5]
@@ -52,77 +56,95 @@ def test_two_syncs_at_once_create_no_duplicates(database, fake_sheet, monkeypatc
 
 def test_two_rows_for_one_website_share_one_job(database, fake_sheet):
     rows = [fake_sheet.add("Acme", "acme.com"), fake_sheet.add("ACME Inc", "www.acme.com/x")]
-    assert run_sync()["queued"] == 1
+    assert run_sync("test")["queued"] == 1
     assert [row["Status"] for row in rows] == ["Queued", "Queued"]
 
 
 def test_sorting_the_sheet_changes_nothing(database, fake_sheet):
     fake_sheet.add("Zeta", "zeta.com")
     fake_sheet.add("Acme", "acme.com")
-    run_sync()
+    run_sync("test")
     fake_sheet.rows.sort(key=lambda row: row["Company"])
-    assert run_sync() == {"ok": True, "rows": 2, "queued": 0, "written": 0}
+    assert summary(run_sync("test")) == (2, 0, 0)
 
 
 def test_a_copied_row_gets_its_own_id_but_no_second_job(database, fake_sheet):
     fake_sheet.add("Acme", "acme.com")
-    run_sync()
+    run_sync("test")
     fake_sheet.rows.append(dict(fake_sheet.rows[0]))
-    assert run_sync()["queued"] == 0
+    assert run_sync("test")["queued"] == 0
     assert fake_sheet.rows[0]["Row ID"] != fake_sheet.rows[1]["Row ID"]
 
 
-def test_adding_a_website_later_queues_the_row(database, fake_sheet):
+def test_a_name_without_a_website_is_queued_so_we_can_look_it_up(database, fake_sheet):
     row = fake_sheet.add("Acme")
-    assert run_sync()["queued"] == 0
-    assert row["Status"] == "NEEDS WEBSITE"
-    row["Website"] = "acme.com"
-    assert run_sync()["queued"] == 1
+    assert run_sync("test")["queued"] == 1
     assert row["Status"] == "Queued"
+    row["Website"] = "acme.com"
+    assert run_sync("test")["queued"] == 1
+    assert count(database, "jobs", "status = 'cancelled'") == 1
+
+
+def test_an_old_result_is_checked_again_after_a_week(database, fake_sheet):
+    fake_sheet.add("Acme", "acme.com")
+    run_sync("test")
+    store.finish_job(database, store.claim_job(database))
+    assert run_sync("test")["queued"] == 0
+    database.execute("UPDATE jobs SET created_at = now() - interval '8 days'")
+    assert run_sync("test")["queued"] == 1
+
+
+def test_every_run_is_recorded(database, fake_sheet):
+    fake_sheet.add("Acme", "acme.com")
+    run_sync("schedule")
+    store.finish_job(database, store.claim_job(database))
+    (run,) = store.read_runs(database)
+    assert (run["started_by"], run["sheet_rows"], run["queued"]) == ("schedule", 1, 1)
+    assert (run["done"], run["failed"], run["unfinished"]) == (1, 0, 0)
 
 
 def test_a_corrected_website_replaces_the_old_job(database, fake_sheet):
     row = fake_sheet.add("Acme", "acmee.com")
-    run_sync()
+    run_sync("test")
     row["Website"] = "acme.com"
-    assert run_sync()["queued"] == 1
+    assert run_sync("test")["queued"] == 1
     assert count(database, "jobs", "status = 'cancelled'") == 1
     assert count(database, "jobs", "status = 'queued'") == 1
 
 
 def test_a_deleted_row_is_dropped_and_can_come_back(database, fake_sheet):
     row = fake_sheet.add("Acme", "acme.com")
-    run_sync()
+    run_sync("test")
     fake_sheet.rows.clear()
-    run_sync()
+    run_sync("test")
     assert count(database, "jobs", "status = 'queued'") == 0
     fake_sheet.rows.append(row)
-    assert run_sync()["queued"] == 1
+    assert run_sync("test")["queued"] == 1
 
 
 def test_typed_over_results_are_restored(database, fake_sheet):
     row = fake_sheet.add("Acme", "acme.com")
-    run_sync()
+    run_sync("test")
     row["Status"] = "my own text"
-    assert run_sync()["written"] == 1
+    assert run_sync("test")["written"] == 1
     assert row["Status"] == "Queued"
 
 
 def test_a_failed_write_keeps_the_job_and_the_next_sync_retries(database, fake_sheet):
     row = fake_sheet.add("Acme", "acme.com")
     fake_sheet.write_error = "Google Sheet: down"
-    result = run_sync()
+    result = run_sync("test")
     assert (result["ok"], result["unsynced"], result["problem"]) == (False, 1, "Google Sheet: down")
     assert count(database, "jobs", "status = 'queued'") == 1
     assert count(database, "sheet_rows", "synced_at IS NULL") == 1
     fake_sheet.write_error = ""
-    assert run_sync() == {"ok": True, "rows": 1, "queued": 0, "written": 1}
+    assert summary(run_sync("test")) == (1, 0, 1)
     assert row["Status"] == "Queued"
 
 
 def test_a_failed_read_changes_nothing(database, fake_sheet, monkeypatch):
     fake_sheet.add("Acme", "acme.com")
-    run_sync()
+    run_sync("test")
 
     def broken():
         raise sheet.SheetError("Google Sheet: down")

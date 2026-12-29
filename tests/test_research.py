@@ -1,0 +1,124 @@
+import httpx
+import pytest
+
+from app import feeds, filings, lookup, research
+from app.evidence import Signal
+
+HOME = Signal("website", "https://acme.com/", "ok", "Acme records things.")
+LINKS = {
+    "https://acme.com/blog/one": "One",
+    "https://acme.com/legal/dpa": "Data processing",
+    "https://acme.com/privacy": "Privacy",
+    "mailto:a@acme.com": "Mail",
+    "https://acme.com/about": "About",
+}
+
+
+async def test_the_ai_chooses_pages_by_number_and_wrong_numbers_are_ignored(saved_ai):
+    order = research.pick_links(LINKS, set())
+    saved_ai.answers["FirstPlan"] = {
+        "identity": "Acme records things.",
+        "pages": [{"link": 0, "kind": "terms"}, {"link": 999, "kind": "website"}],
+    }
+    identity, pages = await research.plan_first("Acme", HOME, LINKS)
+    assert identity and pages == [("terms", order[0][0])]
+
+
+async def test_without_an_ai_keywords_choose_the_pages(saved_ai):
+    _, pages = await research.plan_first("Acme", HOME, LINKS)
+    assert ("privacy", "https://acme.com/privacy") in pages
+
+
+def test_legal_pages_come_first_and_read_pages_are_left_out():
+    links = [url for url, _ in research.pick_links(LINKS, {"acme.com/privacy"})]
+    assert links == [
+        "https://acme.com/legal/dpa",
+        "https://acme.com/about",
+        "https://acme.com/blog/one",
+    ]
+
+
+async def test_news_about_another_company_is_left_out(saved_ai):
+    news = [
+        feeds.news_signal(f"https://n.com/{n}", f"Acme {n}", "", feeds.datetime.now(feeds.UTC))
+        for n in range(3)
+    ]
+    saved_ai.answers["DeeperPlan"] = {"pages": [], "news": [2, 2, 40]}
+    assert await research.plan_deeper("Acme", "", [HOME], {}, news) == ([], [news[2]])
+    saved_ai.answers.clear()
+    assert await research.plan_deeper("Acme", "", [HOME], {}, news) == ([], [])
+
+
+def web(answers):
+    """A client whose answers are saved here, so no test uses the internet."""
+
+    def reply(request):
+        for part, answer in answers.items():
+            if part in str(request.url):
+                return httpx.Response(
+                    200, **({"text": answer} if isinstance(answer, str) else {"json": answer})
+                )
+        return httpx.Response(404)
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(reply), follow_redirects=True)
+
+
+BOARD = {
+    "jobs": [
+        {
+            "id": 1,
+            "title": "Data Partnerships Lead",
+            "absolute_url": "https://b/1",
+            "company_name": "Other Firm",
+        }
+    ]
+}
+JOB = {"id": 1, "content": "&lt;p&gt;License &lt;b&gt;data&lt;/b&gt;&lt;/p&gt;"}
+
+
+async def test_a_guessed_job_board_must_carry_the_company_name():
+    client = web({"/jobs/1": JOB, "boards/acme/jobs": BOARD})
+    assert (await feeds.read_jobs(client, "Acme", "acme.com", []))[0].status == "empty"
+    (job,) = await feeds.read_jobs(client, "Other Firm", "acme.com", [])
+    assert (job.status, job.source, "License data" in job.text) == ("ok", "greenhouse:acme", True)
+
+
+async def test_a_linked_job_board_is_trusted():
+    client = web({"/jobs/1": JOB, "boards/acmehq/jobs": BOARD})
+    links = ["https://boards.greenhouse.io/acmehq"]
+    assert (await feeds.read_jobs(client, "Acme", "acme.com", links))[0].status == "ok"
+
+
+async def test_only_useful_paragraphs_of_an_annual_report_are_kept():
+    useful = "We license our proprietary data to customers under multi-year agreements. " * 3
+    client = web(
+        {
+            "company_tickers": {"0": {"cik_str": 5, "title": "Acme Inc."}},
+            "CIK0000000005": {
+                "filings": {
+                    "recent": {
+                        "form": ["8-K", "10-K"],
+                        "accessionNumber": ["1-1", "2-2"],
+                        "primaryDocument": ["a.htm", "b.htm"],
+                        "filingDate": ["2026-05-01", "2026-02-01"],
+                    }
+                }
+            },
+            "/5/22/b.htm": f"<p>{useful}</p><p>{'The weather was mild this year. ' * 9}</p>",
+        }
+    )
+    (report,) = await filings.read_annual_report(client, "Acme")
+    assert report.text == useful.strip() and "10-K" in report.detail
+    assert await filings.read_annual_report(client, "Acme Rockets") == []
+
+
+@pytest.mark.parametrize(
+    ("page", "expected"),
+    [
+        ("<title>Acme | Recording</title>", "acme.com"),
+        ("<title>Welcome</title>", None),
+        ("<title>Acme.com</title> This domain is for sale", None),
+    ],
+)
+async def test_a_website_counts_only_if_it_carries_the_name(page, expected):
+    assert await lookup.verify(web({"acme.com": page}), "Acme", "acme.com") == expected

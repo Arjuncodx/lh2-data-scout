@@ -1,0 +1,188 @@
+"""Turns verified facts into an evidence score, and blocks verdicts the facts do not allow."""
+
+import math
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date
+
+WEIGHTS = {"data": 0.30, "rights": 0.25, "scarcity": 0.15, "compliance": 0.15, "timing": 0.15}
+STRENGTH = {"weak": 0.5, "moderate": 1.0, "strong": 2.0}
+# How much each kind of source can really tell about each question.
+SOURCE = {
+    "legal": {"data": 0.8, "rights": 1.0, "scarcity": 0.5, "compliance": 1.0, "timing": 0.3},
+    "website": {"data": 0.8, "rights": 0.5, "scarcity": 0.8, "compliance": 0.8, "timing": 0.5},
+    "filing": {"data": 1.0, "rights": 0.8, "scarcity": 0.8, "compliance": 0.8, "timing": 1.0},
+    "jobs": {"data": 0.8, "rights": 0.2, "scarcity": 0.5, "compliance": 0.5, "timing": 1.0},
+    "news": {"data": 0.6, "rights": 0.4, "scarcity": 0.6, "compliance": 0.4, "timing": 1.0},
+}
+SOURCE["privacy"] = SOURCE["terms"] = SOURCE["legal"]
+NO_PROOF_OF_RIGHTS = {"jobs", "news"}
+
+# A company can hold several kinds of data, each with its own owner. Data, Rights and Scarcity
+# are therefore weighed per asset: owning worthless usage statistics must never cancel the fact
+# that customers own the valuable records.
+ASSETS = {
+    "customers' data": {"customer_content", "derived_data"},
+    "its own data": {"own_operations", "derived_data"},
+}
+PER_ASSET = {"data", "rights", "scarcity"}
+NOT_AN_ASSET = {"service_telemetry", "website_visitors"}
+MIN_ASSET_DATA = 0.6  # About one moderate fact. Less is not enough to call it an asset.
+SERIOUS = 1.5  # About one strong fact.
+OLD_DAYS = 365
+MIN_SCORE = 0.35
+
+PURSUE, EXPLORE, PASS = "PURSUE", "EXPLORE", "PASS"
+UNSURE = "INSUFFICIENT EVIDENCE"
+
+
+@dataclass
+class Fact:
+    number: int
+    question: str
+    direction: str  # for or against
+    strength: str
+    quote: str
+    claim: str
+    kind: str
+    url: str
+    source: str
+    day: date | None = None
+    asset: str = "whole_company"
+    signal_id: int = 0
+
+    @property
+    def label(self) -> str:
+        return f"F{self.number}"
+
+
+@dataclass
+class Weighed:
+    """The evidence for and against one question."""
+
+    supports: float = 0.0
+    opposes: float = 0.0
+
+    @property
+    def total(self) -> float:
+        return self.supports + self.opposes
+
+    @property
+    def certainty(self) -> float:
+        if not self.total:
+            return 0.0
+        return (1 - math.exp(-self.total)) * abs(self.supports - self.opposes) / self.total
+
+
+def weigh_best_asset(facts: list[Fact], today: date) -> tuple[str, dict[str, Weighed]]:
+    """Weighs every asset on its own and returns the one with the best chance of a licence."""
+    options = {}
+    for name, classes in ASSETS.items():
+        about_it = [
+            fact
+            for fact in facts
+            if fact.question not in PER_ASSET or fact.asset in classes | {"whole_company"}
+        ]
+        # Each group needs a Data fact of its own; de-identified data can belong to either.
+        exists = {f.asset for f in facts if f.question == "data"} & classes
+        has_own_data = exists - {"derived_data"} or (exists and name == "customers' data")
+        weighed = weigh(about_it, today)
+        if has_own_data and weighed["data"].supports >= MIN_ASSET_DATA:
+            options[name] = weighed
+    if not options:
+        return "", weigh([fact for fact in facts if fact.asset not in NOT_AN_ASSET], today)
+
+    def chance(name: str) -> tuple[float, float]:
+        rights = options[name]["rights"]
+        return rights.supports - rights.opposes, options[name]["data"].supports
+
+    best = max(options, key=chance)
+    return best, options[best]
+
+
+def weigh(facts: list[Fact], today: date) -> dict[str, Weighed]:
+    groups: dict[tuple[str, str, str], list[float]] = defaultdict(list)
+    for fact in facts:
+        if fact.question in WEIGHTS:
+            points = STRENGTH[fact.strength] * SOURCE[fact.kind][fact.question]
+            if fact.question == "timing" and fact.day and (today - fact.day).days > OLD_DAYS:
+                points /= 2
+            groups[fact.question, fact.direction, fact.source].append(points)
+    weighed = {question: Weighed() for question in WEIGHTS}
+    for (question, direction, _), points in groups.items():
+        # Repeats from one source count half, then a quarter. Strongest first, so order never matters.
+        added = sum(value / 2**n for n, value in enumerate(sorted(points, reverse=True)))
+        if direction == "for":
+            weighed[question].supports += added
+        else:
+            weighed[question].opposes += added
+    return weighed
+
+
+def evidence_score(verdict: str, weighed: dict[str, Weighed]) -> float:
+    if verdict == PASS:
+        # A pass rests on its stronger blocker, not on how much else we know.
+        return max(
+            weighed[q].certainty if weighed[q].opposes > weighed[q].supports else 0.0
+            for q in ("data", "rights")
+        )
+    return sum(
+        weight * weighed[question].certainty
+        for question, weight in WEIGHTS.items()
+        # Bad news can never raise the score of a PURSUE.
+        if verdict != PURSUE or weighed[question].supports > weighed[question].opposes
+    )
+
+
+def allowed_verdicts(
+    facts: list[Fact], weighed: dict[str, Weighed], licensing_route: set[int]
+) -> list[str]:
+    """Every verdict the verified facts allow."""
+    data, rights, compliance = weighed["data"], weighed["rights"], weighed["compliance"]
+    has_route = any(
+        fact.number in licensing_route
+        and fact.question == "rights"
+        and fact.direction == "for"
+        and fact.asset not in NOT_AN_ASSET
+        and fact.kind not in NO_PROOF_OF_RIGHTS
+        for fact in facts
+    )
+    forbidden = compliance.opposes >= SERIOUS and compliance.opposes > compliance.supports
+    allowed = []
+    valuable = data.supports > data.opposes
+    if valuable and has_route and rights.supports > rights.opposes and not forbidden:
+        allowed.append(PURSUE)
+    if data.supports > 0:
+        allowed.append(EXPLORE)
+    if data.opposes > data.supports or rights.opposes > rights.supports:
+        allowed.append(PASS)
+    return [v for v in allowed if evidence_score(v, weighed) >= MIN_SCORE]
+
+
+def settle(
+    chosen: str, facts: list[Fact], weighed: dict[str, Weighed], licensing_route: set[int]
+) -> tuple[str, float, str]:
+    """Returns the final verdict, its score, and why the model's choice was changed, if it was."""
+    allowed = allowed_verdicts(facts, weighed, licensing_route)
+    if chosen in allowed or (chosen == UNSURE and not allowed):
+        return chosen, evidence_score(chosen, weighed), ""
+    rights = weighed["rights"]
+    closed = rights.opposes > 0 and rights.supports == 0
+    # The closest honest verdict. A company with no way to a licence is a PASS, not a maybe.
+    for verdict in (PASS, EXPLORE) if chosen == PURSUE and closed else (EXPLORE, PASS):
+        if verdict in allowed:
+            return verdict, evidence_score(verdict, weighed), why_not(chosen)
+    return UNSURE, evidence_score(UNSURE, weighed), why_not(chosen)
+
+
+def why_not(chosen: str) -> str:
+    return {
+        PURSUE: "PURSUE needs a verified route to a licence",
+        EXPLORE: "EXPLORE needs verified facts about valuable data",
+        PASS: "PASS needs a verified blocker that outweighs the rest",
+        UNSURE: "there is enough verified evidence to decide",
+    }[chosen]
+
+
+def biggest_gap(weighed: dict[str, Weighed]) -> str:
+    return max(WEIGHTS, key=lambda question: WEIGHTS[question] * (1 - weighed[question].certainty))

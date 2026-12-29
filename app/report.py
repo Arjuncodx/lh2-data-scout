@@ -1,0 +1,70 @@
+"""Turns a saved result into the short text of one row in the Sheet."""
+
+import os
+
+from app.score import STRENGTH
+
+QUOTES_IN_SHEET = 3
+MAX_QUOTE = 220
+
+
+def app_url() -> str:
+    return os.environ.get("APP_URL") or "https://lh2-data-scout.vercel.app"
+
+
+def make_cells(result: dict, facts: list[dict]) -> dict[str, str]:
+    """Every agent column. An empty text also clears what somebody typed there."""
+    cells = dict.fromkeys(
+        ("Verdict", "Confidence", "Why", "Evidence", "Follow-up question", "Environment fit"), ""
+    )
+    cells |= {"Status": status_text(result), "Last checked": "", "Dossier link": ""}
+    if result["verdict_id"] is None:
+        return cells
+    judgment = result["report"]["judgment"] or {}
+    cells |= {
+        "Verdict": result["verdict"],
+        "Confidence": f"{result['score']:.0%}",
+        "Why": why_text(result),
+        "Evidence": evidence_text(facts, judgment),
+        "Follow-up question": judgment.get("follow_up_question", ""),
+        "Last checked": f"{result['checked_at']:%d %b %Y, %H:%M} UTC",
+        "Dossier link": f"{app_url()}/company/{result['company_id']}",
+    }
+    if environment := judgment.get("environment"):
+        cells["Environment fit"] = f"{environment['answer'].capitalize()}: {environment['reason']}"
+    return cells
+
+
+def status_text(result: dict) -> str:
+    match result["status"]:
+        case "running":
+            return "Researching"
+        case "queued":
+            return "Waiting for the AI limit" if "limit" in result["problem"] else "Queued"
+        case "failed":
+            return f"Failed: {result['problem']}"
+        case "done" if result["domain"] is None:
+            return "NEEDS WEBSITE"
+    return result["note"] or "Done"
+
+
+def why_text(result: dict) -> str:
+    judgment = result["report"]["judgment"]
+    if not judgment:
+        return "We found no verified facts, so the agent does not guess."
+    corrected = result["report"]["corrected"]
+    return judgment["summary"] + (f" (Verdict changed by code: {corrected}.)" if corrected else "")
+
+
+def evidence_text(facts: list[dict], judgment: dict) -> str:
+    """The strongest quotes that the judge used, each with its link."""
+    cited = [number for reason in judgment.get("reasons", []) for number in reason["facts"]]
+    used = [fact for fact in facts if fact["number"] in cited and not fact["struck"]]
+    used.sort(key=lambda fact: (-STRENGTH[fact["strength"]], cited.index(fact["number"])))
+    lines = []
+    for fact in used[:QUOTES_IN_SHEET]:
+        quote = fact["quote"].replace("\n", " ")
+        if len(quote) > MAX_QUOTE:
+            quote = quote[:MAX_QUOTE].rsplit(" ", 1)[0] + "…"
+        lines.append(f"“{quote}” {fact['url']}")
+    return "\n".join(lines)

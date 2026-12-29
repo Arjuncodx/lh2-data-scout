@@ -1,0 +1,97 @@
+"""These tests open a real browser on a small local website."""
+
+import contextlib
+
+import pytest
+from playwright.async_api import async_playwright
+
+from app import pages
+from app.collect import collect, safe_client
+from app.safety import SafeProxy
+
+LONG = "<p>We record and store the sound of every ward round in our nine hospitals. " * 8
+
+
+@pytest.fixture
+async def reader(test_site):
+    async with SafeProxy() as proxy, safe_client(proxy.url) as client, async_playwright() as p:
+        browser = await p.chromium.launch(proxy={"server": proxy.url})
+        async with pages.SiteReader(browser, client, proxy.url) as reader:
+            yield reader
+        with contextlib.suppress(Exception):
+            await browser.close()
+
+
+async def test_hidden_instructions_never_reach_the_ai(test_site, reader):
+    hidden = [
+        '<div style="display:none">SECRET</div>',
+        '<div style="font-size:1px">SECRET</div>',
+        '<div style="color:#fff">SECRET</div>',
+        '<div style="opacity:0">SECRET</div>',
+        '<div style="position:absolute;left:-9999px">SECRET</div>',
+        "<!-- SECRET -->",
+    ]
+    test_site["shop.test/"] = (200, {}, f"<title>Shop</title>{LONG}{''.join(hidden)}")
+    home = await reader.read_home("shop.test")
+    assert home.status == "ok" and "nine hospitals" in home.text
+    assert "SECRET" not in home.text
+    assert home.screenshot.startswith(b"\xff\xd8")
+
+
+async def test_a_page_that_needs_scripts_is_read_too(test_site, reader):
+    script = f"<body><script>document.body.innerHTML = {LONG!r}</script>"
+    test_site["app.test/privacy"] = (200, {}, script)
+    await reader.read_all([("privacy", "http://app.test/privacy")])
+    assert reader.signals[0].status == "ok"
+
+
+async def test_robots_txt_is_respected(test_site, reader):
+    test_site["shy.test/robots.txt"] = (200, {}, "User-agent: *\nDisallow: /private")
+    test_site["shy.test/private"] = (200, {}, LONG)
+    await reader.read_all([("terms", "http://shy.test/private")])
+    assert (reader.signals[0].status, reader.signals[0].text) == ("blocked", "")
+
+
+async def test_an_address_is_opened_only_once(test_site, reader):
+    test_site["shop.test/a"] = (200, {}, LONG)
+    await reader.read_all([("terms", "http://shop.test/a"), ("website", "http://shop.test/a/")])
+    await reader.read_all([("terms", "http://www.shop.test/a#top")])
+    assert len(reader.signals) == 1
+
+
+async def test_the_sitemap_adds_pages_of_the_same_site_only(test_site, reader):
+    test_site["shop.test/robots.txt"] = (200, {}, "Sitemap: http://shop.test/map.xml")
+    links = "<loc>http://shop.test/dpa</loc><loc>http://evil.test/x</loc>"
+    test_site["shop.test/map.xml"] = (200, {}, links)
+    await reader.add_sitemap("http://shop.test/")
+    assert list(reader.links) == ["http://shop.test/dpa"]
+
+
+@pytest.mark.parametrize(
+    ("status", "title", "text", "login", "expected"),
+    [
+        (200, "Acme", "x" * 500, False, "ok"),
+        (403, "", "x" * 500, False, "blocked"),
+        (200, "Just a moment...", "Checking your browser", False, "blocked"),
+        (200, "Sign in", "Password", True, "blocked"),
+        (404, "Not found", "x" * 500, False, "failed"),
+        (200, "", "", False, "empty"),
+    ],
+)
+def test_every_kind_of_page_gets_an_honest_status(status, title, text, login, expected):
+    assert pages.judge_page(status, title, text, login)[0] == expected
+
+
+async def test_a_dead_website_gives_honest_signals_and_no_crash(test_site, monkeypatch):
+    async def nothing(*_):
+        return []
+
+    monkeypatch.setattr("app.feeds.find_news", nothing)
+    monkeypatch.setattr("app.filings.read_annual_report", nothing)
+    monkeypatch.setattr("app.feeds.read_jobs", nothing)
+    found = await collect("Gone", "gone.invalid")
+    assert {signal.kind: signal.status for signal in found.signals} == {
+        "website": "failed",
+        "jobs": "failed",
+        "news": "empty",
+    }

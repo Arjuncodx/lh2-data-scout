@@ -1,0 +1,126 @@
+"""Works on one company at a time: collect, extract, judge, save, then write the Sheet."""
+
+import asyncio
+import hashlib
+import logging
+import threading
+from datetime import UTC, datetime
+
+import psycopg
+
+from app import collect, extract, judge, llm, lookup, report, sheet, store
+from app.evidence import Signal
+
+BUDGET_SECONDS = 240  # Vercel stops a request after 300 seconds.
+AI_LIMIT_MINUTES = 20
+log = logging.getLogger(__name__)
+one_at_a_time = threading.Lock()  # Two browsers do not fit in the memory of one container.
+
+
+def work_once() -> dict:
+    """Handles one job. Says "busy" if this container is already working, "idle" if none is left."""
+    if not one_at_a_time.acquire(blocking=False):
+        return {"state": "busy", "more": False}
+    try:
+        with store.connect() as conn:
+            job = store.claim_job(conn)
+            if job is None:
+                return {"state": "idle", "more": False}
+            name, _ = store.read_company(conn, job.company_id)
+            show_in_sheet(conn, job.company_id)
+        # The research takes minutes, so the database connection is not kept open for it.
+        state = research(job)
+        with store.connect() as conn:
+            show_in_sheet(conn, job.company_id)
+            return {"state": state, "company": name, "more": store.has_ready_job(conn)}
+    finally:
+        one_at_a_time.release()
+
+
+def research(job: store.Job) -> str:
+    try:
+        asyncio.run(asyncio.wait_for(process(job), BUDGET_SECONDS))
+        return "done"
+    except llm.LLMUnavailable as error:
+        log.warning("job %s: no AI available: %s", job.id, error)
+        with store.connect() as conn:
+            # Not the company's fault, so this does not count as an attempt.
+            store.put_back(conn, job, "AI limit reached", AI_LIMIT_MINUTES, job.attempts - 1)
+        return "waiting"
+    except Exception as error:
+        # One broken company must never stop the others.
+        log.exception("job %s failed", job.id)
+        problem = "took too long" if isinstance(error, TimeoutError) else type(error).__name__
+        with store.connect() as conn:
+            store.retry_job(conn, job, problem)
+        return "failed"
+
+
+async def process(job: store.Job) -> None:
+    with store.connect() as conn:
+        name, domain = store.read_company(conn, job.company_id)
+        identity, signals = store.read_signals(conn, job.id)
+    if domain is None:
+        domain = await lookup.find_website(name)
+        with store.connect() as conn:
+            if domain is None:
+                store.finish_job(conn, job, problem="no website we could confirm")
+                return
+            owner = store.set_domain(conn, job.company_id, domain)
+            if owner != job.company_id:
+                store.finish_job(conn, job, "cancelled", "same website as another company")
+                store.update_queue(conn)
+                job.company_id = owner  # Its rows are the ones to update in the Sheet now.
+                return
+    if not signals:  # A second attempt uses the pages that the first one saved.
+        found = await collect.collect(name, domain)
+        with store.connect() as conn:
+            store.save_signals(conn, job.id, found.identity, found.signals)
+            identity, signals = store.read_signals(conn, job.id)
+    digest = content_hash(signals)
+    with store.connect() as conn:
+        if store.keep_old_verdict(conn, job, digest):
+            store.finish_job(conn, job, problem="nothing changed, so the old verdict stays")
+            return
+    checked = await extract.extract_facts(name, domain, identity, signals)
+    result = await judge.judge(name, identity, checked.facts, datetime.now(UTC).date())
+    details = result.to_json() | {
+        "identity": identity,
+        "extracted": len(checked.facts) + len(checked.dropped),
+        "dropped": [
+            {"question": fact.question, "quote": fact.quote[:300], "reason": reason}
+            for fact, reason in checked.dropped
+        ],
+    }
+    with store.connect() as conn:
+        store.save_verdict(conn, job, details, checked.facts, website_note(signals), digest)
+
+
+def website_note(signals: list[Signal]) -> str:
+    """An honest status when the company's own website could not be read."""
+    pages = [signal for signal in signals if signal.kind == "website"]
+    if any(page.status == "ok" for page in pages):
+        return ""
+    if any(page.status == "blocked" for page in pages):
+        return "Done, but the website refuses bots"
+    return "Done, but the website did not open"
+
+
+def content_hash(signals: list[Signal]) -> str:
+    texts = sorted(f"{s.kind} {s.url} {s.status} {s.text}" for s in signals)
+    return hashlib.sha256("\n".join(texts).encode()).hexdigest()
+
+
+def show_in_sheet(conn: psycopg.Connection, company_id: int) -> None:
+    """Best effort: a row that could not be written is repaired by the next sync."""
+    results = store.read_results(conn, company_id)
+    facts = store.read_facts(conn, [r["verdict_id"] for r in results if r["verdict_id"]])
+    cells = {r["row_id"]: report.make_cells(r, facts.get(r["verdict_id"], [])) for r in results}
+    if not cells:
+        return
+    try:
+        written = sheet.write(cells)
+    except sheet.SheetError as error:
+        log.warning("the Sheet was not updated: %s", error)
+        written = set()
+    store.mark_synced(conn, written, set(cells) - written)

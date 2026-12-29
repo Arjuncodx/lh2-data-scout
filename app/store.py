@@ -1,13 +1,20 @@
-"""Postgres: the companies, the rows of the Sheet and the job queue."""
+"""Postgres: companies, rows of the Sheet, the job queue, the evidence and the verdicts."""
 
+import hashlib
 import os
 from dataclasses import dataclass
 from uuid import UUID
 
 import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from app.evidence import Signal
+from app.score import Fact
 
 MAX_ATTEMPTS = 3
 LEASE_SECONDS = 300
+REFRESH_DAYS = 7
 SYNC_LOCK = 20261230  # Any fixed number works; every sync uses the same one.
 
 SCHEMA = """
@@ -40,7 +47,73 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS jobs_one_open_per_company
     ON jobs (company_id) WHERE status IN ('queued', 'running');
+
+CREATE TABLE IF NOT EXISTS runs (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    started_by text NOT NULL,
+    started_at timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz,
+    sheet_rows integer NOT NULL DEFAULT 0,
+    queued integer NOT NULL DEFAULT 0,
+    problem text NOT NULL DEFAULT ''
+);
+
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS run_id bigint REFERENCES runs;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS wait_until timestamptz;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS finished_at timestamptz;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS identity text NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS problem text NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS jobs_run ON jobs (run_id);
+
+CREATE TABLE IF NOT EXISTS signals (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    job_id bigint NOT NULL REFERENCES jobs,
+    kind text NOT NULL,
+    url text NOT NULL,
+    status text NOT NULL,
+    text text NOT NULL,
+    detail text NOT NULL,
+    source text NOT NULL,
+    published_at timestamptz,
+    screenshot bytea,
+    fetched_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (job_id, kind, url)
+);
+
+CREATE TABLE IF NOT EXISTS verdicts (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    company_id bigint NOT NULL REFERENCES companies,
+    job_id bigint NOT NULL UNIQUE REFERENCES jobs,
+    verdict text NOT NULL,
+    score double precision NOT NULL,
+    note text NOT NULL,
+    report jsonb NOT NULL,
+    content_hash text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    checked_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS verdicts_company ON verdicts (company_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS facts (
+    verdict_id bigint NOT NULL REFERENCES verdicts,
+    number integer NOT NULL,
+    signal_id bigint NOT NULL REFERENCES signals,
+    question text NOT NULL,
+    direction text NOT NULL,
+    strength text NOT NULL,
+    asset text NOT NULL,
+    quote text NOT NULL,
+    claim text NOT NULL,
+    day date,
+    struck text NOT NULL DEFAULT '',
+    PRIMARY KEY (verdict_id, number)
+);
 """
+
+READY = (
+    "((status = 'queued' AND coalesce(wait_until, now()) <= now()) "
+    "OR (status = 'running' AND lease_expires_at < now()))"
+)
 
 
 @dataclass
@@ -55,6 +128,19 @@ def connect() -> psycopg.Connection:
     return psycopg.connect(
         os.environ["DATABASE_URL"], autocommit=True, connect_timeout=20, prepare_threshold=None
     )
+
+
+def prepare(conn: psycopg.Connection) -> None:
+    """Creates or updates the tables, once per version of SCHEMA and by one process at a time."""
+    version = hashlib.sha256(SCHEMA.encode()).hexdigest()
+    with conn.transaction():
+        lock_sync(conn)
+        conn.execute("CREATE TABLE IF NOT EXISTS schema_versions (version text PRIMARY KEY)")
+        if not conn.execute(
+            "SELECT 1 FROM schema_versions WHERE version = %s", (version,)
+        ).fetchone():
+            conn.execute(SCHEMA)
+            conn.execute("INSERT INTO schema_versions VALUES (%s)", (version,))
 
 
 def lock_sync(conn: psycopg.Connection) -> None:
@@ -95,31 +181,20 @@ def remove_other_rows(conn: psycopg.Connection, keep: list[str]) -> None:
 
 
 def update_queue(conn: psycopg.Connection) -> int:
-    """Queues companies that never had a job, and drops jobs whose rows are gone."""
+    """Queues new companies and old results, and drops jobs whose rows are gone."""
     conn.execute(
         "UPDATE jobs SET status = 'cancelled' WHERE status = 'queued' AND NOT EXISTS "
         "(SELECT 1 FROM sheet_rows WHERE sheet_rows.company_id = jobs.company_id)"
     )
     return conn.execute(
         "INSERT INTO jobs (company_id) SELECT id FROM companies "
-        "WHERE domain IS NOT NULL "
-        "AND EXISTS (SELECT 1 FROM sheet_rows WHERE company_id = companies.id) "
+        "WHERE EXISTS (SELECT 1 FROM sheet_rows WHERE company_id = companies.id) "
         "AND NOT EXISTS (SELECT 1 FROM jobs "
-        "WHERE company_id = companies.id AND status <> 'cancelled') "
-        "ORDER BY id"
+        "WHERE company_id = companies.id AND status <> 'cancelled' "
+        "AND created_at > now() - make_interval(days => %s)) "
+        "ORDER BY id ON CONFLICT DO NOTHING",
+        (REFRESH_DAYS,),
     ).rowcount
-
-
-def read_statuses(conn: psycopg.Connection) -> dict[str, str]:
-    """The text each row should show in its Status column."""
-    rows = conn.execute(
-        "SELECT sheet_rows.row_id::text, CASE WHEN companies.domain IS NULL "
-        "THEN 'NEEDS WEBSITE' ELSE initcap(latest.status) END "
-        "FROM sheet_rows JOIN companies ON companies.id = sheet_rows.company_id "
-        "LEFT JOIN LATERAL (SELECT status FROM jobs WHERE company_id = companies.id "
-        "AND status <> 'cancelled' ORDER BY id DESC LIMIT 1) AS latest ON true"
-    )
-    return dict(rows.fetchall())
 
 
 def mark_synced(conn: psycopg.Connection, synced: set[str], unsynced: set[str]) -> None:
@@ -133,17 +208,216 @@ def mark_synced(conn: psycopg.Connection, synced: set[str], unsynced: set[str]) 
 def claim_job(conn: psycopg.Connection) -> Job | None:
     """Takes one job. Two workers can never take the same one, because of SKIP LOCKED."""
     conn.execute(
-        "UPDATE jobs SET status = 'failed', lease_expires_at = NULL "
+        "UPDATE jobs SET status = 'failed', lease_expires_at = NULL, finished_at = now(), "
+        "problem = 'stopped halfway three times' "
         "WHERE status = 'running' AND lease_expires_at < now() AND attempts >= %s",
         (MAX_ATTEMPTS,),
     )
     row = conn.execute(
-        "UPDATE jobs SET status = 'running', attempts = attempts + 1, "
+        "UPDATE jobs SET status = 'running', attempts = attempts + 1, wait_until = NULL, "
+        "run_id = (SELECT max(id) FROM runs), "
         "lease_expires_at = now() + make_interval(secs => %s) "
-        "WHERE id = (SELECT id FROM jobs WHERE status = 'queued' "
-        "OR (status = 'running' AND lease_expires_at < now()) "
+        f"WHERE id = (SELECT id FROM jobs WHERE {READY} "
         "ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) "
         "RETURNING id, company_id, attempts",
         (LEASE_SECONDS,),
     ).fetchone()
     return Job(*row) if row else None
+
+
+def has_ready_job(conn: psycopg.Connection) -> bool:
+    return conn.execute(f"SELECT EXISTS (SELECT 1 FROM jobs WHERE {READY})").fetchone()[0]
+
+
+def finish_job(conn: psycopg.Connection, job: Job, status: str = "done", problem: str = "") -> None:
+    conn.execute(
+        "UPDATE jobs SET status = %s, problem = %s, lease_expires_at = NULL, finished_at = now() "
+        "WHERE id = %s",
+        (status, problem, job.id),
+    )
+
+
+def retry_job(conn: psycopg.Connection, job: Job, problem: str) -> None:
+    """The next run tries again with the saved signals. The third failure is final."""
+    if job.attempts >= MAX_ATTEMPTS:
+        finish_job(conn, job, "failed", problem)
+    else:
+        put_back(conn, job, problem, minutes=0, attempts=job.attempts)
+
+
+def put_back(conn: psycopg.Connection, job: Job, problem: str, minutes: int, attempts: int) -> None:
+    conn.execute(
+        "UPDATE jobs SET status = 'queued', attempts = %s, problem = %s, lease_expires_at = NULL, "
+        "wait_until = now() + make_interval(mins => %s) WHERE id = %s",
+        (attempts, problem, minutes, job.id),
+    )
+
+
+def read_company(conn: psycopg.Connection, company_id: int) -> tuple[str, str | None]:
+    return conn.execute(
+        "SELECT name, domain FROM companies WHERE id = %s", (company_id,)
+    ).fetchone()
+
+
+def set_domain(conn: psycopg.Connection, company_id: int, domain: str) -> int:
+    """Saves the website we found and returns the company that has it.
+
+    That can be a company we already know. The rows then move there.
+    """
+    with conn.transaction():
+        lock_sync(conn)
+        known = conn.execute("SELECT id FROM companies WHERE domain = %s", (domain,)).fetchone()
+        if known is None:
+            conn.execute("UPDATE companies SET domain = %s WHERE id = %s", (domain, company_id))
+            return company_id
+        conn.execute(
+            "UPDATE sheet_rows SET company_id = %s, synced_at = NULL WHERE company_id = %s",
+            (known[0], company_id),
+        )
+        return known[0]
+
+
+def save_signals(
+    conn: psycopg.Connection, job_id: int, identity: str, signals: list[Signal]
+) -> None:
+    with conn.transaction():
+        conn.execute("UPDATE jobs SET identity = %s WHERE id = %s", (identity, job_id))
+        for signal in signals:
+            conn.execute(
+                "INSERT INTO signals (job_id, kind, url, status, text, detail, source, "
+                "published_at, screenshot) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT DO NOTHING",
+                (
+                    job_id,
+                    signal.kind,
+                    signal.url,
+                    signal.status,
+                    signal.text,
+                    signal.detail,
+                    signal.source or signal.url,
+                    signal.published_at,
+                    signal.screenshot,
+                ),
+            )
+
+
+def read_signals(conn: psycopg.Connection, job_id: int) -> tuple[str, list[Signal]]:
+    identity = conn.execute("SELECT identity FROM jobs WHERE id = %s", (job_id,)).fetchone()[0]
+    rows = conn.execute(
+        "SELECT kind, url, status, text, detail, source, published_at, NULL, id "
+        "FROM signals WHERE job_id = %s ORDER BY id",
+        (job_id,),
+    )
+    return identity, [Signal(*row) for row in rows]
+
+
+def keep_old_verdict(conn: psycopg.Connection, job: Job, content_hash: str) -> bool:
+    """True if nothing changed since the last verdict, which is then marked as checked today."""
+    kept = conn.execute(
+        "UPDATE verdicts SET checked_at = now() WHERE content_hash = %s "
+        "AND id = (SELECT max(id) FROM verdicts WHERE company_id = %s) RETURNING id",
+        (content_hash, job.company_id),
+    ).fetchone()
+    if kept:
+        conn.execute("DELETE FROM signals WHERE job_id = %s", (job.id,))
+    return bool(kept)
+
+
+def save_verdict(
+    conn: psycopg.Connection, job: Job, report: dict, facts: list[Fact], note: str, digest: str
+) -> int:
+    struck = report["struck"]
+    with conn.transaction():
+        verdict_id = conn.execute(
+            "INSERT INTO verdicts (company_id, job_id, verdict, score, note, report, content_hash) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            (
+                job.company_id,
+                job.id,
+                report["verdict"],
+                report["score"],
+                note,
+                Jsonb(report),
+                digest,
+            ),
+        ).fetchone()[0]
+        for fact in facts:
+            conn.execute(
+                "INSERT INTO facts (verdict_id, number, signal_id, question, direction, strength, "
+                "asset, quote, claim, day, struck) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (
+                    verdict_id,
+                    fact.number,
+                    fact.signal_id,
+                    fact.question,
+                    fact.direction,
+                    fact.strength,
+                    fact.asset,
+                    fact.quote,
+                    fact.claim,
+                    fact.day,
+                    struck.get(fact.number, ""),
+                ),
+            )
+        finish_job(conn, job)
+    return verdict_id
+
+
+def read_results(conn: psycopg.Connection, company_id: int | None = None) -> list[dict]:
+    """The newest state of every row in the Sheet, or only the rows of one company."""
+    with conn.cursor(row_factory=dict_row) as cursor:
+        return cursor.execute(
+            "SELECT sheet_rows.row_id::text, companies.id AS company_id, companies.domain, "
+            "job.status, job.problem, verdict.id AS verdict_id, verdict.verdict, verdict.score, "
+            "verdict.note, verdict.report, verdict.checked_at "
+            "FROM sheet_rows JOIN companies ON companies.id = sheet_rows.company_id "
+            "LEFT JOIN LATERAL (SELECT * FROM jobs WHERE company_id = companies.id "
+            "AND status <> 'cancelled' ORDER BY id DESC LIMIT 1) AS job ON true "
+            "LEFT JOIN LATERAL (SELECT * FROM verdicts WHERE company_id = companies.id "
+            "ORDER BY id DESC LIMIT 1) AS verdict ON true "
+            "WHERE %(company)s::bigint IS NULL OR companies.id = %(company)s",
+            {"company": company_id},
+        ).fetchall()
+
+
+def read_facts(conn: psycopg.Connection, verdict_ids: list[int]) -> dict[int, list[dict]]:
+    facts: dict[int, list[dict]] = {verdict_id: [] for verdict_id in verdict_ids}
+    with conn.cursor(row_factory=dict_row) as cursor:
+        for fact in cursor.execute(
+            "SELECT facts.*, signals.kind, signals.url, signals.source, signals.fetched_at "
+            "FROM facts JOIN signals ON signals.id = facts.signal_id "
+            "WHERE verdict_id = ANY(%s) ORDER BY verdict_id, number",
+            (verdict_ids,),
+        ):
+            facts[fact["verdict_id"]].append(fact)
+    return facts
+
+
+def start_run(conn: psycopg.Connection, started_by: str) -> int:
+    return conn.execute(
+        "INSERT INTO runs (started_by) VALUES (%s) RETURNING id", (started_by,)
+    ).fetchone()[0]
+
+
+def finish_run(conn: psycopg.Connection, run_id: int, rows: int, queued: int, problem: str) -> None:
+    conn.execute(
+        "UPDATE runs SET sheet_rows = %s, queued = %s, problem = %s, finished_at = now() "
+        "WHERE id = %s",
+        (rows, queued, problem, run_id),
+    )
+
+
+def read_runs(conn: psycopg.Connection, limit: int = 50) -> list[dict]:
+    """Every run with the companies it worked on. The last finished job ends the run."""
+    with conn.cursor(row_factory=dict_row) as cursor:
+        return cursor.execute(
+            "SELECT runs.id, started_by, runs.started_at, sheet_rows, queued, runs.problem, "
+            "count(jobs.id) FILTER (WHERE status = 'done') AS done, "
+            "count(jobs.id) FILTER (WHERE status = 'failed') AS failed, "
+            "count(jobs.id) FILTER (WHERE status IN ('queued', 'running')) AS unfinished, "
+            "greatest(runs.finished_at, max(jobs.finished_at)) AS finished_at "
+            "FROM runs LEFT JOIN jobs ON jobs.run_id = runs.id "
+            "GROUP BY runs.id ORDER BY runs.id DESC LIMIT %s",
+            (limit,),
+        ).fetchall()

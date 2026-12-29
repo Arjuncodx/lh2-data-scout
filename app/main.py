@@ -1,26 +1,20 @@
-"""The web app: sync, plus the Stage 0 hosting test."""
+"""The web app."""
 
-import asyncio
+import contextlib
+import hashlib
+import hmac
 import os
 import secrets
-import time
-from typing import Annotated, Literal
-from uuid import UUID
+from typing import Annotated
 
-import psutil
+import httpx
 import psycopg
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from app import db, sheet, sync
-from app.browser import screenshot_site
+from app import report, sheet, sync, worker
 
-# A paused server finishes late, so finishing well after the plan counts as a failure.
-ALLOWED_DELAY_SECONDS = 5
-# Postgres that started this recently was woken by our own connection.
-JUST_WOKEN_SECONDS = 15
-
-test_calls = 0
+JOBS_PER_RUN = 8  # Protects the free hosting and AI limits.
 
 
 def check_token(setting: str, authorization: str) -> None:
@@ -31,18 +25,18 @@ def check_token(setting: str, authorization: str) -> None:
         raise HTTPException(401, "Wrong or missing token")
 
 
-def require_token(authorization: Annotated[str, Header()] = "") -> None:
-    global test_calls
-    check_token("HOSTING_TEST_TOKEN", authorization)
-    test_calls += 1
-
-
 def require_sync_token(authorization: Annotated[str, Header()] = "") -> None:
     check_token("SYNC_TOKEN", authorization)
 
 
+def require_worker(authorization: Annotated[str, Header()] = "") -> None:
+    """The app calls itself with a token made from a secret that both sides already have."""
+    given = authorization.removeprefix("Bearer ").encode()
+    if not secrets.compare_digest(given, worker_token().encode()):
+        check_token("SYNC_TOKEN", authorization)
+
+
 app = FastAPI(title="LH2 Data Scout", docs_url=None, redoc_url=None, openapi_url=None)
-tests = APIRouter(prefix="/test", dependencies=[Depends(require_token)])
 
 
 @app.exception_handler(psycopg.Error)
@@ -59,72 +53,37 @@ async def sheet_problem(_: Request, error: sheet.SheetError) -> JSONResponse:
 
 @app.get("/")
 def home() -> dict:
-    return {"app": "LH2 Data Scout", "stage": 1, "running": True}
+    return {"app": "LH2 Data Scout", "stage": 3, "running": True}
 
 
 @app.post("/api/sync", dependencies=[Depends(require_sync_token)])
-def sync_sheet() -> dict:
-    return sync.run_sync()
+def sync_sheet(started_by: str = "manual") -> dict:
+    result = sync.run_sync(started_by[:40])
+    if result["more"]:
+        start_worker(JOBS_PER_RUN)
+    return result
 
 
-@tests.get("/browser")
-async def browser_check(site: Literal["simple", "heavy"] = "simple") -> dict:
-    return await screenshot_site(site)
+@app.post("/api/work", dependencies=[Depends(require_worker)])
+def work(left: int = 1) -> dict:
+    """Handles one company, then starts a new request for the next one."""
+    result = worker.work_once()
+    if result["more"] and left > 1:
+        start_worker(min(left, JOBS_PER_RUN) - 1)
+    return result
 
 
-@tests.get("/long")
-async def long_check(seconds: Annotated[int, Query(ge=1, le=280)] = 120) -> dict:
-    started = time.monotonic()
-    await asyncio.sleep(seconds)
-    return {
-        "ok": True,
-        "asked_seconds": seconds,
-        "ran_seconds": round(time.monotonic() - started, 1),
-    }
+def worker_token() -> str:
+    secret = os.environ["SHEET_SCRIPT_SECRET"].encode()
+    return hmac.new(secret, b"worker", hashlib.sha256).hexdigest()
 
 
-@tests.post("/disconnect/{run_id}")
-async def disconnect_start(run_id: UUID, seconds: Annotated[int, Query(ge=1, le=120)] = 20) -> dict:
-    await db.record_start(run_id, seconds)
-    await asyncio.sleep(seconds)
-    await db.record_finish(run_id)
-    return {"ok": True}
-
-
-def judge_disconnect(run: tuple[int, float | None] | None) -> dict:
-    if run is None:
-        return {"ok": False, "result": "never started"}
-    planned, actual = run
-    if actual is None:
-        return {"ok": False, "result": "stopped before finishing", "planned_seconds": planned}
-    on_time = actual <= planned + ALLOWED_DELAY_SECONDS
-    return {
-        "ok": on_time,
-        "result": "kept running" if on_time else "was paused, then finished late",
-        "planned_seconds": planned,
-        "actual_seconds": round(actual, 1),
-    }
-
-
-@tests.get("/disconnect/{run_id}")
-async def disconnect_result(run_id: UUID) -> dict:
-    return judge_disconnect(await db.read_run(run_id))
-
-
-@tests.get("/cold")
-async def cold_check() -> dict:
-    first_call = test_calls == 1
-    server_age = time.time() - psutil.Process().create_time()
-    connect_seconds, database_awake_for = await db.time_connection()
-    database_was_asleep = database_awake_for < JUST_WOKEN_SECONDS
-    return {
-        "ok": first_call and database_was_asleep,
-        "app_was_cold": first_call,
-        "server_age_seconds": round(server_age, 2),
-        "database_was_asleep": database_was_asleep,
-        "database_awake_for_seconds": round(database_awake_for, 1),
-        "database_connect_seconds": round(connect_seconds, 2),
-    }
-
-
-app.include_router(tests)
+def start_worker(left: int) -> None:
+    """Sends the request and does not wait for the answer, which comes minutes later."""
+    with contextlib.suppress(httpx.ReadTimeout):
+        httpx.post(
+            f"{report.app_url()}/api/work",
+            params={"left": left},
+            headers={"Authorization": f"Bearer {worker_token()}"},
+            timeout=httpx.Timeout(20, read=3),
+        )
