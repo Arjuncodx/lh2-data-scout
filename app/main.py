@@ -1,41 +1,16 @@
 """The web app."""
 
 import contextlib
-import hashlib
-import hmac
-import os
-import secrets
 from typing import Annotated
 
 import httpx
 import psycopg
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Body, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app import report, sheet, sync, worker
+from app import access, report, sheet, sync, worker
 
 JOBS_PER_RUN = 8  # Protects the free hosting and AI limits.
-
-
-def check_token(setting: str, authorization: str) -> None:
-    expected = os.environ.get(setting, "")
-    if not expected:
-        raise HTTPException(503, f"{setting} is not set on the server")
-    if not secrets.compare_digest(authorization.encode(), f"Bearer {expected}".encode()):
-        raise HTTPException(401, "Wrong or missing token")
-
-
-def require_sync_token(authorization: Annotated[str, Header()] = "") -> None:
-    check_token("SYNC_TOKEN", authorization)
-
-
-def require_worker(authorization: Annotated[str, Header()] = "") -> None:
-    """The app calls itself with a token made from a secret that both sides already have."""
-    given = authorization.removeprefix("Bearer ").encode()
-    if not secrets.compare_digest(given, worker_token().encode()):
-        check_token("SYNC_TOKEN", authorization)
-
-
 app = FastAPI(title="LH2 Data Scout", docs_url=None, redoc_url=None, openapi_url=None)
 
 
@@ -53,18 +28,23 @@ async def sheet_problem(_: Request, error: sheet.SheetError) -> JSONResponse:
 
 @app.get("/")
 def home() -> dict:
-    return {"app": "LH2 Data Scout", "stage": 3, "running": True}
+    return {"app": "LH2 Data Scout", "stage": 4, "running": True}
 
 
-@app.post("/api/sync", dependencies=[Depends(require_sync_token)])
-def sync_sheet(started_by: str = "manual") -> dict:
-    result = sync.run_sync(started_by[:40])
-    if result["more"]:
-        start_worker(JOBS_PER_RUN)
-    return result
+@app.post("/api/sync")
+def sync_now(who: Annotated[str, Depends(access.caller)], work: bool = True) -> dict:
+    """Reads the Sheet. The GitHub schedule sends work=false, because it drives the worker."""
+    return sync_and_work(who) if work else sync.run_sync(who)
 
 
-@app.post("/api/work", dependencies=[Depends(require_worker)])
+@app.post("/api/sheet-edit")
+def sheet_was_edited(body: Annotated[dict, Body()]) -> dict:
+    """The script behind the Google Sheet calls this when somebody edits a company."""
+    access.read_signed(body)
+    return sync_and_work("sheet edit")
+
+
+@app.post("/api/work", dependencies=[Depends(access.caller)])
 def work(left: int = 1) -> dict:
     """Handles one company, then starts a new request for the next one."""
     result = worker.work_once()
@@ -73,9 +53,11 @@ def work(left: int = 1) -> dict:
     return result
 
 
-def worker_token() -> str:
-    secret = os.environ["SHEET_SCRIPT_SECRET"].encode()
-    return hmac.new(secret, b"worker", hashlib.sha256).hexdigest()
+def sync_and_work(started_by: str) -> dict:
+    result = sync.run_sync(started_by)
+    if result["more"]:
+        start_worker(JOBS_PER_RUN)
+    return result
 
 
 def start_worker(left: int) -> None:
@@ -84,6 +66,6 @@ def start_worker(left: int) -> None:
         httpx.post(
             f"{report.app_url()}/api/work",
             params={"left": left},
-            headers={"Authorization": f"Bearer {worker_token()}"},
+            headers={"Authorization": f"Bearer {access.worker_token()}"},
             timeout=httpx.Timeout(20, read=3),
         )

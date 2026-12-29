@@ -1,12 +1,12 @@
 """Talks to the Google Sheet through our signed Apps Script (apps_script/Code.gs)."""
 
-import hashlib
-import hmac
 import json
 import os
 import time
 
 import httpx
+
+from app import access
 
 TRIES = 3
 TIMEOUT_SECONDS = 35
@@ -32,6 +32,11 @@ def write(updates: dict[str, dict[str, str]]) -> set[str]:
     return written
 
 
+def write_history(runs: list[list[str]]) -> None:
+    """Adds or updates rows of the Run_History tab. The first cell is the number of the run."""
+    _call({"action": "history", "runs": runs})
+
+
 def _call(request: dict) -> dict:
     payload = json.dumps(request)
     problem = ""
@@ -41,7 +46,7 @@ def _call(request: dict) -> dict:
             # Google answers a POST with a redirect to the page that holds the result.
             response = httpx.post(
                 os.environ["SHEET_SCRIPT_URL"],
-                json=_sign(payload),
+                json=access.sign(payload),
                 follow_redirects=True,
                 timeout=TIMEOUT_SECONDS,
             )
@@ -55,10 +60,3 @@ def _call(request: dict) -> dict:
         if problem == "unauthorized":
             break
     raise SheetError(f"Google Sheet: {problem}")
-
-
-def _sign(payload: str) -> dict:
-    timestamp = int(time.time())
-    secret = os.environ["SHEET_SCRIPT_SECRET"].encode()
-    signature = hmac.new(secret, f"{timestamp}.{payload}".encode(), hashlib.sha256).hexdigest()
-    return {"timestamp": timestamp, "payload": payload, "signature": signature}

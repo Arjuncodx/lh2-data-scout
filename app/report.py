@@ -1,6 +1,7 @@
 """Turns a saved result into the short text of one row in the Sheet."""
 
 import os
+from datetime import UTC, datetime
 
 from app.score import STRENGTH
 
@@ -27,7 +28,7 @@ def make_cells(result: dict, facts: list[dict]) -> dict[str, str]:
         "Why": why_text(result),
         "Evidence": evidence_text(facts, judgment),
         "Follow-up question": judgment.get("follow_up_question", ""),
-        "Last checked": f"{result['checked_at']:%d %b %Y, %H:%M} UTC",
+        "Last checked": f"{result['checked_at'].astimezone(UTC):%d %b %Y, %H:%M} UTC",
         "Dossier link": f"{app_url()}/company/{result['company_id']}",
     }
     if environment := judgment.get("environment"):
@@ -68,3 +69,20 @@ def evidence_text(facts: list[dict], judgment: dict) -> str:
             quote = quote[:MAX_QUOTE].rsplit(" ", 1)[0] + "…"
         lines.append(f"“{quote}” {fact['url']}")
     return "\n".join(lines)
+
+
+def history_row(run: dict) -> list[str]:
+    """One line of the Run_History tab: the columns are named in apps_script/Code.gs."""
+    finished = run["finished_at"] if not run["unfinished"] else None
+    return [
+        str(run["id"]),
+        run["started_by"],
+        clock(run["started_at"]),
+        clock(finished) if finished else "still working",
+        *(str(run[name]) for name in ("sheet_rows", "queued", "done", "failed")),
+        run["problem"],
+    ]
+
+
+def clock(moment: datetime) -> str:
+    return f"{moment.astimezone(UTC):%d %b %Y, %H:%M:%S} UTC"

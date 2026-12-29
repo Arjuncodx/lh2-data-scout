@@ -1,7 +1,12 @@
 """One sync: read the Sheet, queue what is new, then make the Sheet match the database."""
 
+import logging
+
 from app import report, sheet, store
 from app.website import domain_of
+
+RUNS_TO_REFRESH = 10
+log = logging.getLogger(__name__)
 
 
 def run_sync(started_by: str) -> dict:
@@ -26,6 +31,7 @@ def run_sync(started_by: str) -> dict:
             raise
         finally:
             store.finish_run(conn, run_id, len(rows), queued, problem)
+        show_history(conn)
         more = store.has_ready_job(conn)
     result = {
         "ok": not unsynced,
@@ -71,3 +77,12 @@ def restore_sheet(conn, rows: list[dict[str, str]]) -> tuple[int, int, str]:
     unsynced = set(updates) - written
     store.mark_synced(conn, set(wanted) - unsynced, unsynced)
     return len(written), len(unsynced), problem
+
+
+def show_history(conn) -> None:
+    """Best effort: a missed line is written by the next run."""
+    rows = [report.history_row(run) for run in store.read_runs(conn, RUNS_TO_REFRESH)]
+    try:
+        sheet.write_history(rows[::-1])
+    except sheet.SheetError as error:
+        log.warning("Run_History was not updated: %s", error)

@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import psycopg
 
-from app import collect, extract, judge, llm, lookup, report, sheet, store
+from app import collect, extract, judge, llm, lookup, report, sheet, store, sync
 from app.evidence import Signal
 
 BUDGET_SECONDS = 240  # Vercel stops a request after 300 seconds.
@@ -32,6 +32,7 @@ def work_once() -> dict:
         state = research(job)
         with store.connect() as conn:
             show_in_sheet(conn, job.company_id)
+            sync.show_history(conn)
             return {"state": state, "company": name, "more": store.has_ready_job(conn)}
     finally:
         one_at_a_time.release()

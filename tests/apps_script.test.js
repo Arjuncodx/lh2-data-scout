@@ -7,12 +7,12 @@ const { beforeEach, test } = require('node:test');
 const vm = require('node:vm');
 
 const SECRET = 'test-secret';
-let grid, script, onFlush;
+let grid, history, script, onFlush, calls, properties, whileSleeping;
 
-const sheet = {
-  getName: () => 'Companies',
-  getLastRow: () => grid.length,
-  getLastColumn: () => grid[0].length,
+const makeSheet = (name, cells) => ({
+  getName: () => name,
+  getLastRow: () => cells().length,
+  getLastColumn: () => cells()[0].length,
   getMaxRows: () => 1000,
   setFrozenRows() {},
   getRange(row, col, rows = 1, cols = 1) {
@@ -20,32 +20,49 @@ const sheet = {
       setNumberFormat: () => range,
       setFontWeight: () => range,
       getDisplayValues: () =>
-        grid.slice(row - 1, row - 1 + rows).map((r) => r.slice(col - 1, col - 1 + cols)),
+        cells().slice(row - 1, row - 1 + rows).map((r) => r.slice(col - 1, col - 1 + cols)),
       setValues(values) {
-        values.forEach((r, i) => (grid[row - 1 + i] = [...r]));
+        values.forEach((r, i) => (cells()[row - 1 + i] = [...r]));
         return range;
       },
-      setValue: (value) => (grid[row - 1][col - 1] = value),
+      setValue: (value) => (cells()[row - 1][col - 1] = value),
     };
     return range;
   },
-};
+});
+const sheet = makeSheet('Companies', () => grid);
+const historySheet = makeSheet('Run_History', () => history);
 
 beforeEach(() => {
   grid = [];
+  history = null;
+  calls = [];
+  whileSleeping = () => {};
   onFlush = () => {};
-  const properties = { SHEET_SCRIPT_SECRET: SECRET, SPREADSHEET_ID: 'sheet' };
+  properties = { SHEET_SCRIPT_SECRET: SECRET, SPREADSHEET_ID: 'sheet', APP_URL: 'https://app.test' };
+  const book = {
+    getSheets: () => [sheet],
+    getSheetByName: (name) => (name === 'Companies' ? sheet : history && historySheet),
+    insertSheet: () => ((history = []), historySheet),
+  };
   script = vm.createContext({
-    console,
+    console: { log() {} },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (key) => properties[key] }) },
-    SpreadsheetApp: { openById: () => ({ getSheetByName: () => sheet }), flush: () => onFlush() },
+    PropertiesService: { getScriptProperties: () => ({
+        getProperty: (key) => properties[key],
+        setProperty: (key, value) => (properties[key] = value),
+      }) },
+    SpreadsheetApp: { openById: () => book, flush: () => onFlush() },
+    UrlFetchApp: {
+      fetch: (url, options) => (calls.push({ url, ...options }), { getResponseCode: () => 200 }),
+    },
     ContentService: {
       MimeType: { JSON: 'json' },
       createTextOutput: (text) => ({ setMimeType: () => JSON.parse(text) }),
     },
     Utilities: {
       Charset: { UTF_8: 'utf8' },
+      sleep: (time) => whileSleeping(time),
       getUuid: () => crypto.randomUUID(),
       // Apps Script returns signed bytes, so the test does too.
       computeHmacSha256Signature: (text, key) => [
@@ -144,4 +161,60 @@ test('unsigned, wrongly signed, old and altered requests are refused', () => {
   assert.deepEqual(send({ action: 'read' }, { age: 301 }), refused);
   assert.deepEqual(send({ action: 'read' }, { tamper: () => '{"action":"write","updates":[]}' }), refused);
   assert.equal(grid.length, 0);
+});
+
+/** A person edits these cells: row, first column, last column. */
+const edit = (row, first, last = first) =>
+  script.onSheetEdit({
+    range: { getSheet: () => sheet, getLastRow: () => row, getColumn: () => first, getLastColumn: () => last },
+  });
+
+test('an edited company starts one signed sync', () => {
+  read();
+  addRow('Acme', 'acme.example');
+  edit(2, 1);
+  assert.equal(calls[0].url, 'https://app.test/api/sheet-edit');
+  const { timestamp, payload, signature } = JSON.parse(calls[0].payload);
+  assert.equal(
+    signature, crypto.createHmac('sha256', SECRET).update(`${timestamp}.${payload}`).digest('hex'));
+});
+
+test('a name without a website waits longer, so the website can still be typed', () => {
+  read();
+  addRow('Acme');
+  const waits = [];
+  whileSleeping = (time) => waits.push(time);
+  edit(2, 1);
+  grid[1][1] = 'acme.example';
+  edit(2, 2);
+  assert.deepEqual(waits, [20000, 3000]);
+});
+
+test('while somebody keeps typing, only the last edit starts a sync', () => {
+  read();
+  addRow('Acme');
+  whileSleeping = () => {
+    whileSleeping = () => {};
+    edit(2, 2);
+  };
+  edit(2, 1);
+  assert.equal(calls.length, 1);
+});
+
+test('edits of the header, of other columns and by the agent start nothing', () => {
+  read();
+  addRow('Acme', 'acme.example');
+  edit(1, 1);
+  edit(2, 4, 6);
+  assert.equal(calls.length, 0);
+});
+
+test('a run gets one line, which is updated later', () => {
+  send({ action: 'history', runs: [['1', 'schedule', 'a', 'still working', '2', '1', '0', '0', '']] });
+  send({ action: 'history', runs: [
+    ['1', 'schedule', 'a', 'b', '2', '1', '1', '0', ''],
+    ['2', 'sheet edit', 'c', 'd', '2', '0', '0', '0', '=HACK()'],
+  ] });
+  assert.equal(history.length, 3);
+  assert.deepEqual([history[1][3], history[2][0], history[2][8]], ['b', '2', "'=HACK()"]);
 });

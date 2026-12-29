@@ -99,6 +99,7 @@ def test_every_run_is_recorded(database, fake_sheet):
     run_sync("schedule")
     store.finish_job(database, store.claim_job(database))
     (run,) = store.read_runs(database)
+    assert fake_sheet.history["1"][:2] == ["1", "schedule"]
     assert (run["started_by"], run["sheet_rows"], run["queued"]) == ("schedule", 1, 1)
     assert (run["done"], run["failed"], run["unfinished"]) == (1, 0, 0)
 
@@ -151,6 +152,7 @@ def test_a_failed_read_changes_nothing(database, fake_sheet, monkeypatch):
 
     monkeypatch.setattr(sheet, "read", broken)
     monkeypatch.setenv("SYNC_TOKEN", "good")
+    monkeypatch.setenv("SHEET_SCRIPT_SECRET", "secret")
     answer = TestClient(app).post("/api/sync", headers={"Authorization": "Bearer good"})
     assert answer.status_code == 502
     assert [count(database, t) for t in ("companies", "sheet_rows", "jobs")] == [1, 1, 1]
@@ -159,6 +161,7 @@ def test_a_failed_read_changes_nothing(database, fake_sheet, monkeypatch):
 @pytest.mark.parametrize("header", [{}, {"Authorization": "Bearer wrong"}])
 def test_sync_needs_its_token(monkeypatch, header):
     monkeypatch.setenv("SYNC_TOKEN", "good")
+    monkeypatch.setenv("SHEET_SCRIPT_SECRET", "secret")
     assert TestClient(app).post("/api/sync", headers=header).status_code == 401
 
 

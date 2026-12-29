@@ -4,7 +4,7 @@
  * Every request must be signed with SHEET_SCRIPT_SECRET. This is a standalone project,
  * so people who can edit the Sheet cannot open this code or its settings.
  *
- * Script properties: SPREADSHEET_ID, SHEET_SCRIPT_SECRET
+ * Script properties: SPREADSHEET_ID, SHEET_SCRIPT_SECRET, APP_URL
  */
 const SHEET_NAME = 'Companies';
 const HEADERS = [
@@ -12,6 +12,10 @@ const HEADERS = [
   'Follow-up question', 'Environment fit', 'Last checked', 'Dossier link', 'Row ID',
 ];
 const AGENT_COLUMNS = HEADERS.slice(2, -1);
+const HISTORY_NAME = 'Run_History';
+const HISTORY_HEADERS = [
+  'Run', 'Started by', 'Started', 'Finished', 'Rows in Sheet', 'Queued', 'Done', 'Failed', 'Problem',
+];
 const MAX_AGE_SECONDS = 300;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -28,6 +32,10 @@ function doPost(event) {
     const table = openTable_();
     if (request.action === 'read') return reply_({ ok: true, rows: readRows_(table) });
     if (request.action === 'write') return reply_({ ok: true, ...writeRows_(table, request.updates) });
+    if (request.action === 'history') {
+      writeHistory_(request.runs);
+      return reply_({ ok: true });
+    }
     return reply_({ ok: false, error: 'unknown action' });
   } catch (error) {
     return reply_({ ok: false, error: String(error.message) });
@@ -36,21 +44,46 @@ function doPost(event) {
   }
 }
 
-/** Run this once by hand: Google asks for permission, and the header row appears. */
+/** Run this once by hand: Google asks for permission, the header row and the trigger appear. */
 function setup() {
   const { sheet } = openTable_();
+  ScriptApp.getProjectTriggers().forEach((trigger) => ScriptApp.deleteTrigger(trigger));
+  ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(property_('SPREADSHEET_ID')).onEdit().create();
   console.log('Ready: ' + sheet.getName());
+}
+
+/**
+ * Google runs this after every edit by a person. Only the last edit in a row of quick edits
+ * starts a sync, so somebody who is still typing never sends half a company.
+ */
+function onSheetEdit(event) {
+  const { sheet, column } = openTable_();
+  if (event.range.getSheet().getName() !== sheet.getName() || event.range.getLastRow() < 2) return;
+  const inputs = [column['Company'] + 1, column['Website'] + 1];
+  if (!inputs.some((c) => c >= event.range.getColumn() && c <= event.range.getLastColumn())) return;
+
+  const properties = PropertiesService.getScriptProperties();
+  const thisEdit = Utilities.getUuid();
+  properties.setProperty('LAST_EDIT', thisEdit);
+  const row = sheet.getRange(event.range.getLastRow(), 1, 1, sheet.getLastColumn()).getDisplayValues()[0];
+  const onlyName = row[column['Company']].trim() && !row[column['Website']].trim();
+  Utilities.sleep((onlyName ? 20 : 3) * 1000);
+  if (properties.getProperty('LAST_EDIT') !== thisEdit) return;
+
+  const answer = UrlFetchApp.fetch(property_('APP_URL') + '/api/sheet-edit', {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify(sign_(JSON.stringify({ action: 'sync' }))),
+    muteHttpExceptions: true,
+  });
+  console.log('Sync answered ' + answer.getResponseCode());
 }
 
 function verify_(body) {
   const { timestamp, payload, signature } = JSON.parse(body);
   const age = Math.abs(Date.now() / 1000 - Number(timestamp));
   if (!(age <= MAX_AGE_SECONDS)) throw new Error(); // Also refuses a missing timestamp.
-  const secret = PropertiesService.getScriptProperties().getProperty('SHEET_SCRIPT_SECRET');
-  if (!secret) throw new Error();
-  const expected = Utilities.computeHmacSha256Signature(
-    timestamp + '.' + payload, secret, Utilities.Charset.UTF_8,
-  ).map((byte) => ((byte + 256) % 256).toString(16).padStart(2, '0')).join('');
+  const expected = makeSignature_(timestamp + '.' + payload);
   if (typeof signature !== 'string' || signature.length !== expected.length) throw new Error();
   let difference = 0;
   for (let i = 0; i < expected.length; i++) {
@@ -60,9 +93,25 @@ function verify_(body) {
   return JSON.parse(payload);
 }
 
+function sign_(payload) {
+  const timestamp = Math.floor(Date.now() / 1000);
+  return { timestamp, payload, signature: makeSignature_(timestamp + '.' + payload) };
+}
+
+function makeSignature_(text) {
+  return Utilities.computeHmacSha256Signature(
+    text, property_('SHEET_SCRIPT_SECRET'), Utilities.Charset.UTF_8,
+  ).map((byte) => ((byte + 256) % 256).toString(16).padStart(2, '0')).join('');
+}
+
+function property_(name) {
+  const value = PropertiesService.getScriptProperties().getProperty(name);
+  if (!value) throw new Error('missing script property: ' + name);
+  return value;
+}
+
 function openTable_() {
-  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  const book = SpreadsheetApp.openById(id);
+  const book = SpreadsheetApp.openById(property_('SPREADSHEET_ID'));
   let sheet = book.getSheetByName(SHEET_NAME);
   if (!sheet) {
     const first = book.getSheets()[0];
@@ -141,6 +190,25 @@ function writeRows_(table, updates) {
     moved: placed.filter(({ id, index }) => after[index] !== id).map(({ id }) => id),
     missing,
   };
+}
+
+/** One line per run. A run that is still working gets its line updated later. */
+function writeHistory_(runs) {
+  const book = SpreadsheetApp.openById(property_('SPREADSHEET_ID'));
+  let sheet = book.getSheetByName(HISTORY_NAME);
+  if (!sheet) {
+    sheet = book.insertSheet(HISTORY_NAME, book.getSheets().length);
+    sheet.getRange(1, 1, sheet.getMaxRows(), HISTORY_HEADERS.length).setNumberFormat('@');
+    sheet.getRange(1, 1, 1, HISTORY_HEADERS.length)
+      .setValues([HISTORY_HEADERS]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  const known = sheet.getRange(1, 1, sheet.getLastRow(), 1).getDisplayValues().map((r) => r[0]);
+  runs.forEach((run) => {
+    let index = known.indexOf(run[0]);
+    if (index < 0) index = known.push(run[0]) - 1;
+    sheet.getRange(index + 1, 1, 1, HISTORY_HEADERS.length).setValues([run.map(asText_)]);
+  });
 }
 
 /** Text from a website must never run as a formula in the Sheet. */

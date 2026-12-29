@@ -1,0 +1,43 @@
+# Runs the agent with nobody clicking: reads the Sheet, then researches up to 8 companies.
+name: Pipeline
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+# GitHub signs a short-lived token for this repository, so no password is stored here.
+permissions:
+  id-token: write
+
+concurrency:
+  group: pipeline
+
+env:
+  APP_URL: https://lh2-data-scout.vercel.app
+  JOBS_PER_RUN: 8
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Read the Sheet, then work until the queue is empty
+        run: |
+          set -euo pipefail
+          call() {
+            token=$(curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$APP_URL" | jq -r .value)
+            curl -sS --fail-with-body --max-time 310 --retry 2 --retry-delay 10 \
+              -X POST -H "Authorization: Bearer $token" "$APP_URL$1"
+          }
+
+          echo "Sheet: $(call '/api/sync?work=false')"
+          for number in $(seq "$JOBS_PER_RUN"); do
+            # One company that breaks must not stop the ones after it.
+            result=$(call /api/work) || { echo "Company $number: no answer: $result"; continue; }
+            echo "Company $number: $result"
+            case $(jq -r .state <<< "$result") in
+              idle) break ;;
+              busy) sleep 30 ;;
+            esac
+          done

@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import collect, llm, lookup, main, worker
+from app import access, collect, llm, lookup, main, worker
 from app.evidence import Signal
 from app.sync import run_sync
 
@@ -75,6 +75,7 @@ def test_a_row_becomes_a_verdict_with_proof(database, fake_sheet, web, clever_ai
     # The quote about data is only on one page, so the copy given for the other page was dropped.
     assert database.execute("SELECT count(*) FROM facts").fetchone() == (2,)
     assert database.execute("SELECT report->'extracted' FROM verdicts").fetchone() == (4,)
+    assert fake_sheet.history["1"][4:8] == ["1", "1", "1", "0"]  # rows, queued, done, failed
     assert run_sync("test")["written"] == 0
 
 
@@ -159,7 +160,7 @@ def test_the_queue_drives_itself_and_stops_at_the_limit(database, fake_sheet, mo
     client = TestClient(main.app)
     client.post("/api/sync", headers={"Authorization": "Bearer good"})
     monkeypatch.setattr(worker, "work_once", lambda: {"state": "done", "more": True})
-    own = {"Authorization": f"Bearer {main.worker_token()}"}
+    own = {"Authorization": f"Bearer {access.worker_token()}"}
     client.post("/api/work?left=500", headers=own)
     client.post("/api/work?left=1", headers=own)
     assert started == [8, 7]

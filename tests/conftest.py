@@ -48,6 +48,7 @@ class FakeSheet:
         self.rows: list[dict[str, str]] = []
         self.writes: list[dict] = []
         self.write_error = ""
+        self.history: dict[str, list[str]] = {}
 
     def add(self, company: str, website: str = "") -> dict[str, str]:
         row = {"Company": company, "Website": website, "Row ID": ""} | dict.fromkeys(COLUMNS, "")
@@ -71,12 +72,16 @@ class FakeSheet:
             row.update(updates[row["Row ID"]])
         return {row["Row ID"] for row in found}
 
+    def write_history(self, runs: list[list[str]]) -> None:
+        self.history |= {run[0]: run for run in runs}
+
 
 @pytest.fixture
 def fake_sheet(monkeypatch):
     fake = FakeSheet()
     monkeypatch.setattr(sheet, "read", fake.read)
     monkeypatch.setattr(sheet, "write", fake.write)
+    monkeypatch.setattr(sheet, "write_history", fake.write_history)
     return fake
 
 
