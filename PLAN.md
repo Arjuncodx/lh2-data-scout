@@ -165,7 +165,8 @@ Reviewers fill in Company and, if they know it, Website. The agent fills in Stat
 
 - Half-typed rows: with both cells filled, the trigger runs at once. With only a name, it waits 20 seconds first. Adding a website later puts the row back in the queue.
 - Name only: the agent looks for the official website and checks that the page matches the name. If it is unsure, the row shows “NEEDS WEBSITE” instead of judging the wrong company.
-- Hidden key: the Apps Script is a standalone project, not attached to the Sheet, so people who can edit the Sheet cannot open it. Its token can only call sync, at most once every 10 seconds.
+- Hidden key: the Apps Script is a standalone project, not attached to the Sheet, so people who can edit the Sheet cannot open it. Its trigger token can only call sync, at most once every 10 seconds.
+- Signed access: the same script is the only way our app reads or writes the Sheet. Every request carries a signature made with a shared secret and expires after 5 minutes, so knowing the script’s address is not enough. This replaces a Google service account, because Arjun chose not to use Google Cloud.
 - Two syncs at once: a Postgres transaction lock lets one through, so a row never gets two IDs.
 - Sorting during a run: just before writing, the agent finds the row by its ID, then reads it back to confirm.
 - Edited results: Postgres holds the real verdict, and the next sync restores overwritten cells.
@@ -179,7 +180,7 @@ Reviewers fill in Company and, if they know it, Website. The agent fills in Stat
 | Hosting | Vercel container runtime | Runs our Dockerfile with 2 GB on the free plan; it is in beta, so we test it first |
 | Database and queue | Neon Postgres | Free, and SKIP LOCKED gives a safe queue without Redis |
 | LLMs | Gemini, with Groq as challenger and backup | Two model families; one provider’s limit does not stop a run |
-| Sheet access | Google service account | Proper server login, with access to one Sheet only |
+| Sheet access | Signed Apps Script web app | No Google Cloud account needed; it opens one Sheet only and refuses unsigned requests |
 | Web page | Server-rendered HTML | Quick to build and hard to break |
 
 ### Database
@@ -231,9 +232,9 @@ Test the riskiest part tonight, have one real row working by lunch, and stop add
 
 ### Tonight, 29 December
 
-- [ ] Create accounts: GitHub, Vercel, Neon, Google AI Studio, Groq and Google Cloud
+- [ ] Create accounts: GitHub, Vercel, Neon, Google AI Studio and Groq
 - [ ] Create a public GitHub repo and connect it to Vercel
-- [ ] Create the Google Sheet and service account, then share the Sheet with the service account’s email
+- [ ] Create the Google Sheet and the Apps Script project, then publish the script as a web app
 - [ ] Run the hosting test below
 - [ ] Check the real Gemini limits in AI Studio
 - [ ] Pick and label the 12 test companies

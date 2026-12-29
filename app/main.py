@@ -1,4 +1,4 @@
-"""Stage 0: proves the host can do what the full pipeline needs."""
+"""The web app: sync, plus the Stage 0 hosting test."""
 
 import asyncio
 import os
@@ -12,7 +12,7 @@ import psycopg
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
-from app import db
+from app import db, sheet, sync
 from app.browser import screenshot_site
 
 # A paused server finishes late, so finishing well after the plan counts as a failure.
@@ -23,17 +23,25 @@ JUST_WOKEN_SECONDS = 15
 test_calls = 0
 
 
-def require_token(authorization: Annotated[str, Header()] = "") -> None:
-    global test_calls
-    expected = os.environ.get("HOSTING_TEST_TOKEN", "")
+def check_token(setting: str, authorization: str) -> None:
+    expected = os.environ.get(setting, "")
     if not expected:
-        raise HTTPException(503, "HOSTING_TEST_TOKEN is not set on the server")
+        raise HTTPException(503, f"{setting} is not set on the server")
     if not secrets.compare_digest(authorization.encode(), f"Bearer {expected}".encode()):
         raise HTTPException(401, "Wrong or missing token")
+
+
+def require_token(authorization: Annotated[str, Header()] = "") -> None:
+    global test_calls
+    check_token("HOSTING_TEST_TOKEN", authorization)
     test_calls += 1
 
 
-app = FastAPI(title="LH2 Data Scout: hosting test", docs_url=None, redoc_url=None, openapi_url=None)
+def require_sync_token(authorization: Annotated[str, Header()] = "") -> None:
+    check_token("SYNC_TOKEN", authorization)
+
+
+app = FastAPI(title="LH2 Data Scout", docs_url=None, redoc_url=None, openapi_url=None)
 tests = APIRouter(prefix="/test", dependencies=[Depends(require_token)])
 
 
@@ -44,9 +52,19 @@ async def database_problem(_: Request, error: Exception) -> JSONResponse:
     return JSONResponse({"ok": False, "error": type(error).__name__}, status_code=503)
 
 
+@app.exception_handler(sheet.SheetError)
+async def sheet_problem(_: Request, error: sheet.SheetError) -> JSONResponse:
+    return JSONResponse({"ok": False, "error": str(error)}, status_code=502)
+
+
 @app.get("/")
 def home() -> dict:
-    return {"app": "LH2 Data Scout", "stage": 0, "running": True}
+    return {"app": "LH2 Data Scout", "stage": 1, "running": True}
+
+
+@app.post("/api/sync", dependencies=[Depends(require_sync_token)])
+def sync_sheet() -> dict:
+    return sync.run_sync()
 
 
 @tests.get("/browser")

@@ -1,0 +1,168 @@
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import sheet, store
+from app.main import app
+from app.sync import run_sync
+
+
+def count(conn, table, where="true"):
+    return conn.execute(f"SELECT count(*) FROM {table} WHERE {where}").fetchone()[0]
+
+
+def test_a_new_row_gets_an_id_and_a_queued_status(database, fake_sheet):
+    row = fake_sheet.add("Acme", "https://www.acme.com/")
+    assert run_sync() == {"ok": True, "rows": 1, "queued": 1, "written": 1}
+    assert row["Row ID"] and row["Status"] == "Queued"
+    assert count(database, "sheet_rows", "synced_at IS NOT NULL") == 1
+
+
+def test_a_second_sync_changes_nothing(database, fake_sheet):
+    fake_sheet.add("Acme", "acme.com")
+    run_sync()
+    assert run_sync() == {"ok": True, "rows": 1, "queued": 0, "written": 0}
+    assert len(fake_sheet.writes) == 1
+    assert [count(database, t) for t in ("companies", "sheet_rows", "jobs")] == [1, 1, 1]
+
+
+def test_two_syncs_at_once_create_no_duplicates(database, fake_sheet, monkeypatch):
+    for number in range(5):
+        fake_sheet.add(f"Company {number}", f"company{number}.com")
+    inside, overlaps, read = threading.Lock(), [], sheet.read
+
+    def watched_read():
+        free = inside.acquire(blocking=False)
+        overlaps.append(not free)
+        threading.Event().wait(0.3)
+        rows = read()
+        if free:
+            inside.release()
+        return rows
+
+    monkeypatch.setattr(sheet, "read", watched_read)
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: run_sync(), range(2)))
+    assert overlaps == [False, False]
+    assert sorted(result["queued"] for result in results) == [0, 5]
+    assert [count(database, t) for t in ("companies", "sheet_rows", "jobs")] == [5, 5, 5]
+
+
+def test_two_rows_for_one_website_share_one_job(database, fake_sheet):
+    rows = [fake_sheet.add("Acme", "acme.com"), fake_sheet.add("ACME Inc", "www.acme.com/x")]
+    assert run_sync()["queued"] == 1
+    assert [row["Status"] for row in rows] == ["Queued", "Queued"]
+
+
+def test_sorting_the_sheet_changes_nothing(database, fake_sheet):
+    fake_sheet.add("Zeta", "zeta.com")
+    fake_sheet.add("Acme", "acme.com")
+    run_sync()
+    fake_sheet.rows.sort(key=lambda row: row["Company"])
+    assert run_sync() == {"ok": True, "rows": 2, "queued": 0, "written": 0}
+
+
+def test_a_copied_row_gets_its_own_id_but_no_second_job(database, fake_sheet):
+    fake_sheet.add("Acme", "acme.com")
+    run_sync()
+    fake_sheet.rows.append(dict(fake_sheet.rows[0]))
+    assert run_sync()["queued"] == 0
+    assert fake_sheet.rows[0]["Row ID"] != fake_sheet.rows[1]["Row ID"]
+
+
+def test_adding_a_website_later_queues_the_row(database, fake_sheet):
+    row = fake_sheet.add("Acme")
+    assert run_sync()["queued"] == 0
+    assert row["Status"] == "NEEDS WEBSITE"
+    row["Website"] = "acme.com"
+    assert run_sync()["queued"] == 1
+    assert row["Status"] == "Queued"
+
+
+def test_a_corrected_website_replaces_the_old_job(database, fake_sheet):
+    row = fake_sheet.add("Acme", "acmee.com")
+    run_sync()
+    row["Website"] = "acme.com"
+    assert run_sync()["queued"] == 1
+    assert count(database, "jobs", "status = 'cancelled'") == 1
+    assert count(database, "jobs", "status = 'queued'") == 1
+
+
+def test_a_deleted_row_is_dropped_and_can_come_back(database, fake_sheet):
+    row = fake_sheet.add("Acme", "acme.com")
+    run_sync()
+    fake_sheet.rows.clear()
+    run_sync()
+    assert count(database, "jobs", "status = 'queued'") == 0
+    fake_sheet.rows.append(row)
+    assert run_sync()["queued"] == 1
+
+
+def test_typed_over_results_are_restored(database, fake_sheet):
+    row = fake_sheet.add("Acme", "acme.com")
+    run_sync()
+    row["Status"] = "my own text"
+    assert run_sync()["written"] == 1
+    assert row["Status"] == "Queued"
+
+
+def test_a_failed_write_keeps_the_job_and_the_next_sync_retries(database, fake_sheet):
+    row = fake_sheet.add("Acme", "acme.com")
+    fake_sheet.write_error = "Google Sheet: down"
+    result = run_sync()
+    assert (result["ok"], result["unsynced"], result["problem"]) == (False, 1, "Google Sheet: down")
+    assert count(database, "jobs", "status = 'queued'") == 1
+    assert count(database, "sheet_rows", "synced_at IS NULL") == 1
+    fake_sheet.write_error = ""
+    assert run_sync() == {"ok": True, "rows": 1, "queued": 0, "written": 1}
+    assert row["Status"] == "Queued"
+
+
+def test_a_failed_read_changes_nothing(database, fake_sheet, monkeypatch):
+    fake_sheet.add("Acme", "acme.com")
+    run_sync()
+
+    def broken():
+        raise sheet.SheetError("Google Sheet: down")
+
+    monkeypatch.setattr(sheet, "read", broken)
+    monkeypatch.setenv("SYNC_TOKEN", "good")
+    answer = TestClient(app).post("/api/sync", headers={"Authorization": "Bearer good"})
+    assert answer.status_code == 502
+    assert [count(database, t) for t in ("companies", "sheet_rows", "jobs")] == [1, 1, 1]
+
+
+@pytest.mark.parametrize("header", [{}, {"Authorization": "Bearer wrong"}])
+def test_sync_needs_its_token(monkeypatch, header):
+    monkeypatch.setenv("SYNC_TOKEN", "good")
+    assert TestClient(app).post("/api/sync", headers=header).status_code == 401
+
+
+def add_jobs(conn, how_many):
+    for number in range(how_many):
+        company = store.save_company(conn, f"Company {number}", f"company{number}.com")
+        conn.execute("INSERT INTO jobs (company_id) VALUES (%s)", (company,))
+
+
+def test_workers_never_take_the_same_job(database):
+    add_jobs(database, 5)
+
+    def worker(_):
+        with store.connect() as conn:
+            return store.claim_job(conn)
+
+    with ThreadPoolExecutor(8) as pool:
+        jobs = [job.id for job in pool.map(worker, range(8)) if job]
+    assert len(jobs) == len(set(jobs)) == 5
+
+
+def test_a_stopped_job_is_retried_three_times_then_fails(database):
+    add_jobs(database, 1)
+    for attempt in (1, 2, 3):
+        assert store.claim_job(database).attempts == attempt
+        assert store.claim_job(database) is None  # Somebody is still working on it.
+        database.execute("UPDATE jobs SET lease_expires_at = now() - interval '1 second'")
+    assert store.claim_job(database) is None
+    assert count(database, "jobs", "status = 'failed'") == 1
