@@ -173,7 +173,7 @@ def clever_ai(saved_ai):
 
     saved_ai.answers |= {
         "FoundFacts": {"facts": [fact(HOLDS, "data"), fact(OWNS, "rights")]},
-        "Doubts": {"doubts": []},
+        "Doubts": {"doubts": [], "unproven": []},
         "Judgment": {
             "verdict": "PURSUE",
             "what_they_have": "It owns recordings.",

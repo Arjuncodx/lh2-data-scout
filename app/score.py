@@ -17,6 +17,7 @@ SOURCE = {
 }
 SOURCE["privacy"] = SOURCE["terms"] = SOURCE["legal"]
 NO_PROOF_OF_RIGHTS = {"jobs", "news"}
+BLOCKERS = ("data", "rights", "scarcity")  # Each of these alone can end a deal.
 
 # A company can hold several kinds of data, each with its own owner. Data, Rights and Scarcity
 # are therefore weighed per asset: owning worthless usage statistics must never cancel the fact
@@ -123,7 +124,7 @@ def belongs(fact: Fact, classes: set[str]) -> bool:
 def weigh(facts: list[Fact], today: date) -> dict[str, Weighed]:
     groups: dict[tuple[str, str, str], list[float]] = defaultdict(list)
     for fact in facts:
-        if fact.question in WEIGHTS and not is_empty_proof(fact):
+        if fact.question in WEIGHTS and not is_empty_proof(fact, facts):
             points = STRENGTH[fact.strength] * SOURCE[fact.kind][fact.question]
             if fact.question == "timing" and fact.day and (today - fact.day).days > OLD_DAYS:
                 points /= 2
@@ -139,9 +140,19 @@ def weigh(facts: list[Fact], today: date) -> dict[str, Weighed]:
     return weighed
 
 
-def is_empty_proof(fact: Fact) -> bool:
-    """A job post or a news story can report a problem with rights, but never prove a right."""
-    return fact.question == "rights" and fact.direction == "for" and fact.kind in NO_PROOF_OF_RIGHTS
+def is_empty_proof(fact: Fact, facts: list[Fact]) -> bool:
+    """Rights that somebody mentions, but that this fact cannot prove for the data in question."""
+    if fact.question != "rights" or fact.direction != "for":
+        return False
+    # As in contract law, a specific rule beats a general one: "we license data" in an annual
+    # report does not undo the contract that keeps exactly these records for the customers.
+    overruled = fact.asset == "whole_company" and any(
+        other.question == "rights"
+        and other.direction == "against"
+        and other.asset not in NOT_AN_ASSET | {"whole_company"}
+        for other in facts
+    )
+    return overruled or fact.kind in NO_PROOF_OF_RIGHTS
 
 
 def evidence_score(verdict: str, weighed: dict[str, Weighed]) -> float:
@@ -149,7 +160,7 @@ def evidence_score(verdict: str, weighed: dict[str, Weighed]) -> float:
         # A pass rests on its stronger blocker, not on how much else we know.
         return max(
             weighed[q].certainty if weighed[q].opposes > weighed[q].supports else 0.0
-            for q in ("data", "rights")
+            for q in BLOCKERS
         )
     return sum(
         weight * weighed[question].certainty
@@ -163,27 +174,32 @@ def allowed_verdicts(
     facts: list[Fact], weighed: dict[str, Weighed], licensing_route: set[int]
 ) -> list[str]:
     """Every verdict that the facts about one asset allow."""
-    data, rights, compliance = weighed["data"], weighed["rights"], weighed["compliance"]
+    data, rights, scarcity = weighed["data"], weighed["rights"], weighed["scarcity"]
     has_route = any(
         fact.number in licensing_route
         and fact.question == "rights"
         and fact.direction == "for"
         and fact.asset not in NOT_AN_ASSET
-        and not is_empty_proof(fact)
+        and not is_empty_proof(fact, facts)
         for fact in facts
     )
-    forbidden = compliance.opposes >= SERIOUS and compliance.opposes > compliance.supports
+    # A serious legal problem, or data that anyone can download, ends a deal that looks possible.
+    forbidden = any(
+        weighed[q].opposes >= SERIOUS and weighed[q].opposes > weighed[q].supports
+        for q in ("compliance", "scarcity")
+    )
     allowed = []
     valuable = data.supports > data.opposes
     if valuable and has_route and rights.supports > rights.opposes and not forbidden:
         allowed.append(PURSUE)
     # A contract that keeps the data for its owners, with nothing on the other side, is an answer.
-    # News about a data deal, or a job in data licensing, proves nothing but keeps the door open.
+    # A mention without proof, such as news about a data deal, still keeps the door open.
     hint = any(fact.question == "rights" and fact.direction == "for" for fact in facts)
     closed = rights.opposes >= SERIOUS and not hint
     if data.supports >= max(data.opposes, MIN_ASSET_DATA) and not closed:
         allowed.append(EXPLORE)
-    if data.opposes > data.supports or rights.opposes > rights.supports:
+    freely_available = scarcity.opposes >= SERIOUS and scarcity.opposes > scarcity.supports
+    if data.opposes > data.supports or rights.opposes > rights.supports or freely_available:
         allowed.append(PASS)
     return [verdict for verdict in allowed if is_enough(verdict, weighed)]
 
@@ -211,7 +227,7 @@ def settle(
 
 def why_not(chosen: str) -> str:
     return {
-        PURSUE: "PURSUE needs a verified route to a licence",
+        PURSUE: "PURSUE needs scarce data, a verified route to a licence and no serious legal problem",
         EXPLORE: "EXPLORE needs valuable data that no contract closes off",
         PASS: "PASS needs a verified blocker that outweighs the rest",
     }[chosen]

@@ -15,6 +15,8 @@ SAME = str.maketrans(
 MIN_LENGTH = 20
 MIN_FUZZY_LENGTH = 25
 MIN_SCORE = 92
+END_WORDS = 5
+MAX_MISSING = 260
 NEGATIVE = re.compile(
     r"\b(?:no|not|never|none|nor|neither|without|cannot|except|unless|prohibit\w*|\w+n't)\b"
 )
@@ -28,6 +30,8 @@ def find_quote(quote: str, page: str, exact_only: bool) -> str | None:
         return None
     start = text.find(wanted)
     end = start + len(wanted)
+    if start < 0:
+        start, end = with_missing_middle(wanted, text)
     if start < 0:
         # In legal text one changed word can reverse the meaning, so it must match exactly.
         if exact_only or len(wanted) < MIN_FUZZY_LENGTH:
@@ -56,6 +60,23 @@ def even_out(text: str) -> tuple[str, list[int]]:
             letters.append(letter)
             positions.append(position)
     return "".join(letters), positions
+
+
+def with_missing_middle(wanted: str, text: str) -> tuple[int, int]:
+    """Finds a quote from which the model left out words in the middle, such as brackets.
+
+    We keep the full text of the page, and never accept it if a number or a "not" was left out.
+    """
+    words = wanted.split()
+    if len(words) >= 2 * END_WORDS:
+        first, last = " ".join(words[:END_WORDS]), " ".join(words[-END_WORDS:])
+        start = text.find(first)
+        end = text.find(last, start + len(first), start + len(wanted) + MAX_MISSING)
+        if start >= 0 and end >= 0:
+            end += len(last)
+            if key_words(wanted) == key_words(text[start:end]):
+                return start, end
+    return -1, -1
 
 
 def whole_words(text: str, start: int, end: int) -> tuple[int, int]:

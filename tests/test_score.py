@@ -240,3 +240,31 @@ def test_news_about_a_data_deal_keeps_a_closed_door_open_but_proves_nothing():
     news = fact(9, "rights", kind="news", asset="customer_content")
     assert decide([*CUSTOMERS_OWN_IT, news], EXPLORE)[1] == EXPLORE
     assert decide([*CUSTOMERS_OWN_IT, news], PURSUE, route={9})[1] != PURSUE
+
+
+def test_a_specific_contract_beats_a_general_statement():
+    """Gemini's Adobe test: a licence for stock photos says nothing about the customers' files."""
+    facts = [
+        fact(1, "data", kind="website", asset="customer_content"),
+        fact(2, "rights", "against", kind="terms", asset="customer_content"),
+        fact(3, "rights", kind="terms", asset="whole_company"),
+        fact(4, "rights", strength="moderate", kind="filing", asset="whole_company"),
+        fact(5, "scarcity", kind="website", asset="customer_content"),
+    ]
+    asset, weighed = weigh_best_asset(facts, TODAY)
+    assert (asset, weighed["rights"].supports) == ("customers' data", 0)
+    assert decide(facts, PURSUE, route={3, 4})[1] == EXPLORE  # The statement stays a question.
+    assert decide(facts, PASS)[1] == PASS
+    # Without that contract the same general statement counts.
+    assert decide([f for f in facts if f.number != 2], PURSUE, route={3})[1] == PURSUE
+
+
+def test_data_that_anyone_can_download_is_never_pursued():
+    """Gemini's Common Voice test: a huge, clearly licensed voice collection that is free."""
+    facts = [
+        fact(1, "data", kind="website", asset="own_operations"),
+        fact(2, "rights", kind="terms", asset="own_operations"),
+        fact(3, "scarcity", "against", kind="website", asset="own_operations"),
+    ]
+    assert decide(facts, PURSUE, route={2})[1] != PURSUE
+    assert decide(facts, PASS)[1] == PASS

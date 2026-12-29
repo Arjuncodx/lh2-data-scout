@@ -48,3 +48,19 @@ def test_special_pdf_letters_and_invisible_hyphens_do_not_matter():
 def test_the_saved_quote_is_really_on_the_page():
     page = "İstanbul office. " + PAGE
     assert find_quote("users keep their rights", page, True) in page
+
+
+def test_a_quote_without_its_brackets_gets_the_full_sentence_of_the_page():
+    page = (
+        "The customer owns all customer data (including files, messages and images), and we may "
+        "use it only to provide the service to the customer."
+    )
+    short = "The customer owns all customer data, and we may use it only to provide the service"
+    short = short.replace("data,", "data")
+    assert find_quote(short, page, exact_only=True) == page[: page.index(" to the customer.")]
+
+
+def test_a_left_out_not_is_never_repaired():
+    page = "We may license the customer data to our partners, but not to anyone who trains models."
+    short = "We may license the customer data to anyone who trains models."
+    assert find_quote(short, page, exact_only=True) is None

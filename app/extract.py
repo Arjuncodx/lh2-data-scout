@@ -21,7 +21,12 @@ CORE_ASSETS = {"customer_content", "derived_data", "own_operations"}
 
 
 class FoundFact(llm.Answer):
+    # The quote comes first, so the model copies before it starts to interpret.
     document: int
+    quote: str = Field(
+        description="10 to 40 consecutive words copied letter by letter from one place in the "
+        "document. Start or end in the middle of a sentence if it is long, never leave words out"
+    )
     question: Literal["data", "rights", "scarcity", "compliance", "timing", "environment"]
     direction: Literal["for", "against"]
     strength: Literal["weak", "moderate", "strong"]
@@ -35,7 +40,6 @@ class FoundFact(llm.Answer):
     ]
     origin: Literal["own_operations", "customer_uploads", "public_web", "unclear"]
     event_date: str | None = Field(description="YYYY-MM-DD or YYYY-MM if the text gives a date")
-    quote: str = Field(description="8 to 45 words, copied letter by letter from the document")
     claim: str = Field(description="One plain sentence: what this quote shows, and nothing more")
 
 
@@ -62,7 +66,7 @@ QUESTIONS
 - data. For: specific private data the company creates or holds, best with a type and an amount. \
 Against: it is a shop, agency, consultancy, local service or thin tool with only routine records \
 such as orders, invoices and mailing lists; or it cannot read the data, because only the user has \
-the key; or its data is copied from public sources. Being a "processor" is about rights, not data.
+the key (then never file the same records as "for"); or its data is copied from public sources. Being a "processor" is about rights, not data.
 - rights: may the company license the data TO OTHERS, such as LH2?
   Strong for: it already licenses or sells data, or its contract clearly allows it to license \
 de-identified data to third parties. Moderate for: it creates and owns valuable data in its own operations \
@@ -75,6 +79,10 @@ Moderate against: customers own their data, with no word about other uses.
   A right to use data only inside the company, for its own service, research or AI models, is NOT a \
 right to license it to others: never file that as "for".
   Extract both sides when a contract has both.
+  A rule for users or buyers ("you may not resell our images"), or for one free, trial or academic \
+program, does not limit what the company itself may license: it is not "against". Consumer rights \
+("do not sell my personal information") and a hospital's routine privacy notice are not "against" \
+either. Sharing data with researchers is at most weak "for": it is not a commercial licence.
   Nearly every privacy notice says the company may share "aggregated or anonymised" information. \
 That is about statistics, not records that could train a model: file it as service_telemetry, weak. \
 A right to license de-identified records is different, and counts.
@@ -83,8 +91,9 @@ database are never proof of rights. Encryption, security and "we keep your data 
 for or against. A normal privacy notice that is silent about de-identified data \
 is no evidence at all.
 - scarcity. For: unique collection, exclusive access, long history, regulated or specialist \
-sources. Many customers or a well-known product is not scarcity. Against: scraped, public or widely \
-sold data.
+sources. Many customers or a well-known product is not scarcity. Strong against: anyone \
+can download the data for free, or it is copied from public sources. Moderate against: many others \
+sell the same data.
 - compliance: can it be de-identified and licensed lawfully? For: documented de-identification, \
 consent for research use, data governance, or data with little personal information. Against: \
 penalties, court orders, or sensitive personal data with no way to de-identify it. Working in a \
