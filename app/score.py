@@ -182,6 +182,7 @@ def allowed_verdicts(
         fact.number in licensing_route
         and fact.question == "rights"
         and fact.direction == "for"
+        and fact.strength != "weak"  # A hint is not a route.
         and fact.asset not in NOT_AN_ASSET
         and not is_empty_proof(fact, facts)
         for fact in facts

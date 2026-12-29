@@ -167,7 +167,8 @@ def clever_ai(saved_ai):
     def fact(quote, question):
         return {
             "document": 0, "question": question, "direction": "for", "strength": "strong",
-            "asset": "own_operations", "origin": "own_operations", "event_date": None, "rights_rule": None,
+            "asset": "own_operations", "origin": "own_operations", "event_date": None,
+            "rights_rule": "may_license_records" if question == "rights" else None,
             "quote": quote, "claim": f"about {question}",
         }  # fmt: skip
 

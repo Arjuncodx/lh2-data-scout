@@ -59,7 +59,7 @@ flowchart TB
 1. **Collect.** An AI reads the home page and chooses which pages can answer the five questions, in two rounds. It reads contracts, privacy policies, product pages, job boards, news, and for listed US companies the annual report.
 2. **Extract.** Contracts are read first, in their own step, so that long product pages do not push them aside. Every fact needs a word-for-word quote. For a contract sentence, the AI only names the kind of rule, for example "only for its own service". Code decides what each kind is worth, so the same rule always counts the same.
 3. **Check.** Code looks for each quote on the saved page. If a number or a "not" is different, the fact is refused.
-4. **Judge.** The judge gets the checked facts and not the web page. This leaves a page little room to give it orders.
+4. **Judge.** The judge sees the checked facts, not the web pages. This lowers the risk that a page gives it orders.
 5. **Challenge.** A different model looks for quotes that do not support their claim, and for sentences in the answer that no fact supports.
 6. **Rules.** Code blocks a verdict that the facts do not allow, and compares every amount in the final text with the quotes. The AI has the opinion, code has the veto.
 
@@ -91,6 +91,7 @@ flowchart TB
 - The weights, and the rule that a verdict needs at least 35% evidence, are my starting values. They are not learned from real LH2 decisions.
 - Several rules came from mistakes I saw on Stripe, Linear, Tempus and Duolingo, so those four look better than an unknown company would.
 - The preferred judge allows about 20 answers a day for free. After that another model judges, and the dossier names it.
+- It does not read scanned PDFs, frames or document viewers. A contract that exists only there is missed.
 - Some sites refuse bots. The agent respects that and `robots.txt`, and says so.
 - The dossiers and the API are public, because this is a demo. A real list of prospects would need a login.
 

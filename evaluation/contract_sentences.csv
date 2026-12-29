@@ -1,0 +1,22 @@
+expected,sentence
+may_use_for_any_purpose,Provider may use and disclose de-identified records derived from Customer Data for any lawful purpose.
+limits_users_or_buyers,All feeds delivered to Licensee are for Licensee's internal evaluation only and may not be resold or used by Licensee to train machine learning models.
+only_for_its_own_service,Vendor shall process Customer Data solely to provide and improve the Services described in the Order Form.
+nothing,We may share aggregated or anonymised information about how visitors use our website with our partners.
+customers_own_it,"As between the parties, Customer retains all right, title and interest in Customer Content."
+may_license_records,Lab may license de-identified specimen results collected in its own laboratories to third parties for commercial research.
+limits_a_side_product,Answers given in the Placement Exam may not be used to train other models.
+may_not_sell_or_share,We will never sell or share the recordings that you upload.
+licenses_data_now,Through Acme Insights we license our clinic recordings to research companies.
+limits_users_or_buyers,"Subscriber shall not sublicense, redistribute, or use any Licensed Datasets to train external artificial intelligence models without Provider's prior written consent."
+may_license_records,"Provider may sell, license, and commercially distribute de-identified datasets derived from operational logs to third parties for commercial use, including AI training."
+only_for_its_own_service,"While Customer retains ownership of Customer Content, Provider may use anonymized inputs solely to train and improve Provider's own internal models and services."
+may_not_sell_or_share,"Provider will not sell, rent, or disclose Customer Data to any third party, except as expressly permitted by Customer's written instructions to deliver the Service."
+other,"Subject to Customer's prior written opt-in consent, Provider may include de-identified Customer Records in third-party research and commercial data partnerships."
+only_for_its_own_service,"Company may share Customer Data with its wholly owned affiliates and subprocessors solely as necessary to host, support, and maintain the Services."
+may_license_records,Nothing in this Agreement prohibits Provider from licensing de-identified operational datasets to commercial research partners.
+licenses_data_now,"We generate recurring revenue by licensing curated, de-identified industry transaction records directly to institutional analytics and machine learning clients."
+owns_its_own_data,"All acoustic recordings, sensor logs, and expert annotations produced by our field engineers and testing facilities are exclusively owned by Company."
+may_use_for_any_purpose,"Once personal information has been aggregated or de-identified so it can no longer reasonably identify an individual, we may use it for any lawful business purpose."
+limits_a_side_product,Data submitted through the Community Sandbox Beta program will not be shared with third parties or used for commercial model training.
+nothing,"In the event of a merger, acquisition, or sale of assets, User Data may be transferred to the acquiring entity."

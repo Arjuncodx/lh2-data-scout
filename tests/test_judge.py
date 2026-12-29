@@ -23,7 +23,7 @@ def found(quote, question, document=0, **more):
         "asset": "own_operations",
         "origin": "own_operations",
         "event_date": None,
-        "rights_rule": None,
+        "rights_rule": "may_license_records" if question == "rights" else None,
         "quote": quote,
         "claim": "a claim",
     }
@@ -87,7 +87,8 @@ def test_dates(text, day):
         ("customers_own_it", ("against", "moderate")),
         ("may_use_for_any_purpose", ("for", "weak")),
         ("may_license_records", ("for", "strong")),
-        ("other", ("for", "strong")),  # What the AI said.
+        ("other", ("for", "weak")),  # The AI said strong.
+        (None, ("for", "weak")),
     ],
 )
 def test_code_decides_what_a_contract_rule_is_worth(rule, expected):
@@ -95,12 +96,11 @@ def test_code_decides_what_a_contract_rule_is_worth(rule, expected):
     assert (fact.direction, fact.strength) == expected
 
 
-def test_a_rule_for_buyers_says_nothing_about_the_company():
-    checked = check(
-        found(OWNS, "rights", direction="against", rights_rule="limits_users_or_buyers"),
-        documents=(TERMS,),
-    )
-    assert checked.facts == [] and "not the company" in checked.dropped[0][1]
+@pytest.mark.parametrize("rule", ["limits_users_or_buyers", "limits_a_side_product"])
+def test_a_limit_for_somebody_or_something_else_is_no_evidence(rule):
+    fact = found(OWNS, "rights", direction="against", rights_rule=rule)
+    checked = check(fact, documents=(TERMS,))
+    assert checked.facts == [] and ", not the" in checked.dropped[0][1]
 
 
 def test_a_page_cannot_close_its_own_document_tag():
