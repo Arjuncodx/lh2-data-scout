@@ -112,6 +112,7 @@ def dossier(result: dict, facts: list[dict], signals: list[dict]) -> dict:
         "asset": saved["asset"],
         "corrected": saved["corrected"],
         "unconfirmed": saved.get("unconfirmed", []),  # Older verdicts do not have it.
+        "revised": saved.get("revised", False),
         "judgment": judgment,
         "training": TRAINING[judgment.get("ai_training", {}).get("answer", "not stated")],
         "owners": OWNERS,

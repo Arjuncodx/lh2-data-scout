@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
 from app import access, llm, lookup, main, worker
+from app.evidence import Signal
 from app.sync import run_sync
 from tests.conftest import HOLDS
 
@@ -133,3 +134,11 @@ def test_a_long_ai_limit_waits_longer_and_stops_the_run(database, fake_sheet, we
     assert worker.work_once()["more"] is False  # Bravo would only fail too.
     minutes = "SELECT round(extract(epoch FROM wait_until - now()) / 60) FROM jobs ORDER BY id"
     assert database.execute(minutes).fetchone()[0] == 120
+
+
+def test_a_pass_says_when_a_data_deal_could_have_been_missed():
+    site = Signal("website", "https://acme.com/", "ok", "text")
+    silent = Signal("news", "", "failed", detail="GDELT did not answer")
+    assert "could not be checked" in worker.honest_note([site, silent], "PASS")
+    assert worker.honest_note([site, silent], "EXPLORE") == ""
+    assert worker.honest_note([site], "PASS") == ""

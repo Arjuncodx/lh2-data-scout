@@ -145,6 +145,15 @@ class SiteReader:
                     signal = await self._open(self._scripts, kind, url)
         self._remember(signal)
 
+    def forget_missing(self, guesses: list[tuple[str, str]]) -> None:
+        """An address that the AI only guessed, and that gave nothing, is not a source."""
+        guessed = {page_key(url) for _, url in guesses}
+        self.signals = [
+            signal
+            for signal in self.signals
+            if signal.status == "ok" or page_key(signal.url) not in guessed
+        ]
+
     def _remember(self, signal: Signal) -> None:
         self._opened.add(page_key(signal.url))
         if all(page_key(signal.url) != page_key(known.url) for known in self.signals):

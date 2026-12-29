@@ -19,9 +19,14 @@ async def test_the_ai_chooses_pages_by_number_and_wrong_numbers_are_ignored(save
     saved_ai.answers["FirstPlan"] = {
         "identity": "Acme records things.",
         "pages": [{"link": 0, "kind": "terms"}, {"link": 999, "kind": "website"}],
+        "unlinked": [
+            {"url": "https://data.acme.com/licensing", "kind": "website"},
+            {"url": "https://evil.test/x", "kind": "website"},
+        ],
     }
-    identity, pages = await research.plan_first("Acme", HOME, LINKS)
+    identity, pages, guesses = await research.plan_first("Acme", HOME, LINKS)
     assert identity and pages == [("terms", order[0][0])]
+    assert guesses == [("website", "https://data.acme.com/licensing")]  # Only its own site.
 
 
 async def test_without_an_ai_the_company_waits(saved_ai):
@@ -157,3 +162,11 @@ def test_the_policy_of_another_company_is_not_evidence():
     collect.refuse_other_companies(signals, "Acme Health, Inc.", "acme-health.com")
     assert [signal.status for signal in signals] == ["ok", "ok", "empty", "ok", "ok"]
     assert "another company" in signals[2].detail and not signals[2].text
+
+
+async def test_nobody_looked_is_not_the_same_as_no_news(monkeypatch):
+    monkeypatch.setattr(feeds, "NEWS_PAUSE", 0)
+    answers = {"hn.algolia.com": {"hits": []}, "gdeltproject": "Please ask less often"}
+    (silent,) = await feeds.find_news(web(answers), "Acme")
+    assert (silent.status, silent.detail) == ("failed", "GDELT did not answer")
+    assert await feeds.find_news(web(answers | {"gdeltproject": {}}), "Acme") == []

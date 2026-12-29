@@ -17,6 +17,10 @@ from app.safety import SafeProxy
 SITE_SECONDS = 110
 FEED_SECONDS = 30
 MAX_BYTES = 15_000_000
+# The kind of source, and what the dossier says about it when nobody answers.
+NO_NEWS_SEARCH = "news: the news search did not answer"
+NO_FILINGS = "filing: the SEC did not answer"
+NO_JOBS = "jobs: job boards did not answer"
 
 
 class TooLarge(httpx.HTTPError):
@@ -50,16 +54,20 @@ async def safe_client(proxy_url: str) -> AsyncIterator[httpx.AsyncClient]:
 
 async def collect(name: str, domain: str) -> Findings:
     async with SafeProxy() as proxy, safe_client(proxy.url) as client:
-        headlines = asyncio.create_task(within(FEED_SECONDS, feeds.find_news(client, name)))
-        filing = asyncio.create_task(within(FEED_SECONDS, filings.read_annual_report(client, name)))
+        headlines = asyncio.create_task(
+            within(FEED_SECONDS, feeds.find_news(client, name), NO_NEWS_SEARCH)
+        )
+        filing = asyncio.create_task(
+            within(FEED_SECONDS, filings.read_annual_report(client, name), NO_FILINGS)
+        )
         findings, reader = await read_web(client, proxy.url, name, domain, headlines)
         # The site comes first, because it links to the company's own job board.
         addresses = [*reader.links, *reader.embeds] if reader else []
-        jobs = await within(FEED_SECONDS, feeds.read_jobs(client, name, domain, addresses))
-        findings.signals += jobs or [
-            Signal("jobs", "", "failed", detail="job boards did not answer")
-        ]
+        findings.signals += await within(
+            FEED_SECONDS, feeds.read_jobs(client, name, domain, addresses), NO_JOBS
+        )
         findings.signals += await filing
+    findings.signals += [signal for signal in await headlines if signal.status == "failed"]
     if not any(signal.kind == "news" for signal in findings.signals):
         count = len(await headlines)
         detail = f"{count} headlines with this name, none useful" if count else "no headlines found"
@@ -110,12 +118,13 @@ async def research_site(
     home = await reader.read_home(domain)
     if home.status == "ok":
         await reader.add_sitemap(home.url)
-        findings.identity, pages = await research.plan_first(name, home, reader.links)
-        await reader.read_all(pages)
+        findings.identity, pages, guesses = await research.plan_first(name, home, reader.links)
+        await reader.read_all(pages + guesses)
+        reader.forget_missing(guesses)
     known = findings.identity or f"the company whose website is {domain}"
-    pages, news = await research.plan_deeper(
-        name, known, reader.signals, reader.links if home.status == "ok" else {}, await headlines
-    )
+    links = reader.links if home.status == "ok" else {}
+    found = [signal for signal in await headlines if signal.status == "ok"]
+    pages, news = await research.plan_deeper(name, known, reader.signals, links, found)
     await reader.read_all(pages + [("news", item.url) for item in news])
     add_headlines(reader.signals, news)
 
@@ -150,8 +159,9 @@ def add_headlines(signals: list[Signal], news: list[Signal]) -> None:
             article.status, article.text = "ok", item.text
 
 
-async def within(seconds: float, work: Coroutine) -> list[Signal]:
+async def within(seconds: float, work: Coroutine, silent: str) -> list[Signal]:
     try:
         return await asyncio.wait_for(work, seconds)
     except Exception:  # noqa: BLE001 - this source failed, the others go on.
-        return []
+        kind, detail = silent.split(": ")
+        return [Signal(kind, "", "failed", detail=detail)]

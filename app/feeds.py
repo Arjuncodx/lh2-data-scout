@@ -11,6 +11,8 @@ import httpx
 from app.evidence import Signal, clean_text, mentions, plain_name
 
 MAX_JOBS = 6
+NEWS_SECONDS = 10
+NEWS_PAUSE = 6  # GDELT allows one question every five seconds.
 MAX_NEWS_AGE = timedelta(days=730)
 BOARDS = {
     "greenhouse": re.compile(
@@ -126,15 +128,31 @@ def strip_tags(markup: str) -> str:
 
 
 async def find_news(client: httpx.AsyncClient, name: str) -> list[Signal]:
-    """Headlines that carry the name. An AI decides later which are about this company."""
-    searches = await asyncio.gather(
-        search_hacker_news(client, name), search_gdelt(client, name), return_exceptions=True
-    )
+    """Headlines that carry the name. An AI decides later which are about this company.
+
+    A search that did not answer is reported, because "no news" and "nobody looked" are different.
+    """
+    searches = {"Hacker News": search_hacker_news, "GDELT": search_gdelt}
+    answers = await asyncio.gather(*(ask_twice(s, client, name) for s in searches.values()))
     unique: dict[str, Signal] = {}
-    for signal in (signal for found in searches if isinstance(found, list) for signal in found):
+    for signal in (signal for found in answers if found for signal in found):
         if mentions(name, signal.text):
             unique.setdefault(plain_name(signal.text), signal)
+    silent = [site for site, found in zip(searches, answers, strict=True) if found is None]
+    if silent:
+        detail = f"{' and '.join(silent)} did not answer"
+        return [*unique.values(), Signal("news", "", "failed", detail=detail)]
     return list(unique.values())
+
+
+async def ask_twice(search, client: httpx.AsyncClient, name: str) -> list[Signal] | None:
+    for pause in (NEWS_PAUSE, None):
+        try:
+            return await asyncio.wait_for(search(client, name), NEWS_SECONDS)
+        except (httpx.HTTPError, TimeoutError, ValueError, KeyError):
+            if pause is not None:
+                await asyncio.sleep(pause)
+    return None
 
 
 async def search_hacker_news(client: httpx.AsyncClient, name: str) -> list[Signal]:

@@ -38,6 +38,7 @@
       <dt>What to do</dt><dd>{{ d.judgment.recommendation }}</dd>
       <dt>AI training by others</dt><dd><mark class="{{ d.training[0] }}">{{ d.training[1] }}</mark>{% if d.training[0] != "none" %} {{ refs(d.judgment.ai_training.facts) }}{% endif %}</dd>
     </dl>
+    {% if d.revised %}<p class="small">These sentences were written again after a second AI or our rules objected. The quotes below are the proof, not the sentences.</p>{% endif %}
     <section class="ask">
       <h2>Question to ask them</h2>
       <p>{{ d.judgment.follow_up_question }}</p>

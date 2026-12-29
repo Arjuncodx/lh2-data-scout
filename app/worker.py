@@ -102,13 +102,19 @@ async def process(job: store.Job) -> None:
         ],
     }
     with store.connect() as conn:
-        store.save_verdict(conn, job, details, checked.facts, website_note(signals), digest)
+        store.save_verdict(
+            conn, job, details, checked.facts, honest_note(signals, result.verdict), digest
+        )
 
 
-def website_note(signals: list[Signal]) -> str:
-    """An honest status when the company's own website could not be read."""
+def honest_note(signals: list[Signal], verdict: str) -> str:
+    """An honest status when an important source could not be read."""
     pages = [signal for signal in signals if signal.kind == "website"]
     if any(page.status == "ok" for page in pages):
+        silent = {s.kind for s in signals if s.status == "failed" and s.kind in ("news", "filing")}
+        if verdict == score.PASS and silent:
+            # Nobody opens a PASS again, so it must say that a data deal could have been missed.
+            return "Done, but part of the news or filings could not be checked"
         return ""
     if any(page.status == "blocked" for page in pages):
         return "Done, but the website refuses bots"

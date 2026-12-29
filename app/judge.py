@@ -104,6 +104,7 @@ class Report:
     reworded: dict[int, str] = field(default_factory=dict)  # Fact number: the first claim.
     counted: list[int] = field(default_factory=list)  # Facts about the asset of the verdict.
     unconfirmed: list[str] = field(default_factory=list)  # Amounts that no quote contains.
+    revised: bool = False  # Written again after the second AI looked at it.
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -196,6 +197,7 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
         doubts, unproven, models["challenger"] = await challenge(others, judgment, facts)
         struck = {doubt.fact: doubt.problem for doubt in doubts if doubt.action == "strike"}
         reworded = reword(facts, doubts)
+    revised = bool(struck)
     if struck:
         # With less evidence the judge may think differently, so it decides again.
         facts = [fact for fact in facts if fact.number not in struck]
@@ -214,6 +216,7 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
         )
         unproven += [f"{amount}: no quote has this number" for amount in invented(judgment, facts)]
         if corrected or unproven:
+            revised = True
             # The text must explain the verdict that the rules settled on, not the refused one.
             because = f" by fixed rules, because {corrected}" if corrected else ""
             settled = (
@@ -242,6 +245,7 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
         reworded,
         [fact.number for fact in facts_about(asset, facts)],
         unconfirmed,
+        revised,
     )
 
 

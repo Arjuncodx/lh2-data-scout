@@ -102,12 +102,25 @@ async def test_a_dead_website_gives_honest_signals_and_no_crash(test_site, monke
     async def nothing(*_):
         return []
 
+    async def broken(*_):
+        raise TimeoutError
+
     monkeypatch.setattr("app.feeds.find_news", nothing)
     monkeypatch.setattr("app.filings.read_annual_report", nothing)
-    monkeypatch.setattr("app.feeds.read_jobs", nothing)
+    monkeypatch.setattr("app.feeds.read_jobs", broken)
     found = await collect("Gone", "gone.invalid")
     assert {signal.kind: signal.status for signal in found.signals} == {
         "website": "failed",
         "jobs": "failed",
         "news": "empty",
     }
+
+
+async def test_a_guessed_page_counts_only_if_it_exists(test_site, reader):
+    test_site["acme.test/data-licensing"] = (200, {}, f"<title>Data</title>{LONG}")
+    guesses = [("website", f"http://acme.test/{page}") for page in ("data-licensing", "nothing")]
+    await reader.read_all(guesses)
+    reader.forget_missing(guesses)
+    assert [(s.url, s.status) for s in reader.signals] == [
+        ("http://acme.test/data-licensing", "ok")
+    ]
