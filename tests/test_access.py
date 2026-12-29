@@ -37,6 +37,7 @@ def github_token(key=KEY, **changes):
         "exp": time.time() + 60,
         "repository": access.TRUSTED_REPOSITORY,
         "ref": "refs/heads/main",
+        "event_name": "schedule",
     }
     return jwt.encode(claims | changes, key, "RS256")
 
@@ -47,7 +48,8 @@ def sync_with(client, token):
 
 def test_our_github_workflow_needs_no_password(client):
     assert sync_with(client, github_token()) == 200
-    assert client.started == ["schedule"]
+    assert sync_with(client, github_token(event_name="workflow_dispatch")) == 200
+    assert client.started == ["schedule", "by hand on GitHub"]
 
 
 @pytest.mark.parametrize(

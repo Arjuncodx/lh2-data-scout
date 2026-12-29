@@ -56,19 +56,21 @@ def worker_token() -> str:
 
 
 def caller(authorization: Annotated[str, Header()] = "") -> str:
-    """Says who is calling: "schedule", "manual" or "worker". Anybody else is refused."""
+    """Says who is calling, as Run_History shows it. Anybody else is refused."""
     token = authorization.removeprefix("Bearer ")
     for name, expected in (("manual", os.environ.get("SYNC_TOKEN")), ("worker", worker_token())):
         if expected and hmac.compare_digest(token.encode(), expected.encode()):
             return name
-    if is_our_github_workflow(token):
-        return "schedule"
+    if claims := read_github_token(token):
+        # Only a run that GitHub started by itself may be called scheduled.
+        return "schedule" if claims.get("event_name") == "schedule" else "by hand on GitHub"
     raise HTTPException(401, "Wrong or missing token")
 
 
-def is_our_github_workflow(token: str) -> bool:
+def read_github_token(token: str) -> dict:
+    """What GitHub says about the run that calls us. Empty if it is not our own workflow."""
     if token.count(".") != 2:
-        return False
+        return {}
     try:
         claims = jwt.decode(
             token,
@@ -78,8 +80,9 @@ def is_our_github_workflow(token: str) -> bool:
             issuer=GITHUB,
         )
     except jwt.PyJWTError:
-        return False
-    return (claims.get("repository"), claims.get("ref")) == (TRUSTED_REPOSITORY, "refs/heads/main")
+        return {}
+    ours = (claims.get("repository"), claims.get("ref")) == (TRUSTED_REPOSITORY, "refs/heads/main")
+    return claims if ours else {}
 
 
 @functools.cache
