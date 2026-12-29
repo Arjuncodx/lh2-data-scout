@@ -1,6 +1,6 @@
 """The web app."""
 
-import contextlib
+import logging
 from typing import Annotated
 
 import httpx
@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from app import access, report, sheet, sync, worker
 
 JOBS_PER_RUN = 8  # Protects the free hosting and AI limits.
+log = logging.getLogger(__name__)
 app = FastAPI(title="LH2 Data Scout", docs_url=None, redoc_url=None, openapi_url=None)
 
 
@@ -28,7 +29,7 @@ async def sheet_problem(_: Request, error: sheet.SheetError) -> JSONResponse:
 
 @app.get("/")
 def home() -> dict:
-    return {"app": "LH2 Data Scout", "stage": 5, "running": True}
+    return {"app": "LH2 Data Scout", "stage": 6, "running": True}
 
 
 @app.post("/api/sync")
@@ -62,10 +63,16 @@ def sync_and_work(started_by: str) -> dict:
 
 def start_worker(left: int) -> None:
     """Sends the request and does not wait for the answer, which comes minutes later."""
-    with contextlib.suppress(httpx.ReadTimeout):
-        httpx.post(
+    try:
+        response = httpx.post(
             f"{report.app_url()}/api/work",
             params={"left": left},
             headers={"Authorization": f"Bearer {access.worker_token()}"},
             timeout=httpx.Timeout(20, read=3),
         )
+        response.raise_for_status()
+    except httpx.ReadTimeout:
+        pass  # Normal: the worker is busy now.
+    except httpx.HTTPError as error:
+        # The jobs are safe in the database, and the next scheduled run picks them up.
+        log.warning("the next worker did not start: %s", type(error).__name__)

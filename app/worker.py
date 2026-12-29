@@ -4,14 +4,16 @@ import asyncio
 import hashlib
 import logging
 import threading
+import time
 from datetime import UTC, datetime
 
 import psycopg
 
-from app import collect, extract, judge, llm, lookup, report, sheet, store, sync
+from app import collect, extract, judge, llm, lookup, report, score, sheet, store, sync
 from app.evidence import Signal
 
-BUDGET_SECONDS = 240  # Vercel stops a request after 300 seconds.
+BUDGET_SECONDS = 240  # Vercel stops a request after 300 seconds; the rest is for the Sheet.
+RULES = f"{extract.SYSTEM}{judge.SYSTEM}{judge.CHALLENGE}{score.WEIGHTS}{score.SOURCE}"
 AI_LIMIT_MINUTES = 20
 log = logging.getLogger(__name__)
 one_at_a_time = threading.Lock()  # Two browsers do not fit in the memory of one container.
@@ -22,6 +24,7 @@ def work_once() -> dict:
     if not one_at_a_time.acquire(blocking=False):
         return {"state": "busy", "more": False}
     try:
+        started = time.monotonic()
         with store.connect() as conn:
             job = store.claim_job(conn)
             if job is None:
@@ -29,7 +32,7 @@ def work_once() -> dict:
             name, _ = store.read_company(conn, job.company_id)
             show_in_sheet(conn, job.company_id)
         # The research takes minutes, so the database connection is not kept open for it.
-        state = research(job)
+        state = research(job, BUDGET_SECONDS - (time.monotonic() - started))
         with store.connect() as conn:
             show_in_sheet(conn, job.company_id)
             sync.show_history(conn)
@@ -38,9 +41,9 @@ def work_once() -> dict:
         one_at_a_time.release()
 
 
-def research(job: store.Job) -> str:
+def research(job: store.Job, seconds: float) -> str:
     try:
-        asyncio.run(asyncio.wait_for(process(job), BUDGET_SECONDS))
+        asyncio.run(asyncio.wait_for(process(job), seconds))
         return "done"
     except llm.LLMUnavailable as error:
         log.warning("job %s: no AI available: %s", job.id, error)
@@ -108,12 +111,23 @@ def website_note(signals: list[Signal]) -> str:
 
 
 def content_hash(signals: list[Signal]) -> str:
-    texts = sorted(f"{s.kind} {s.url} {s.status} {s.text}" for s in signals)
+    """Changes when a page changes, and also when our own rules or prompts change."""
+    texts = [RULES, *sorted(f"{s.kind} {s.url} {s.status} {s.text}" for s in signals)]
     return hashlib.sha256("\n".join(texts).encode()).hexdigest()
 
 
 def show_in_sheet(conn: psycopg.Connection, company_id: int) -> None:
     """Best effort: a row that could not be written is repaired by the next sync."""
+    try:
+        # Under the same lock as a sync, so an older text can never replace a newer one.
+        with conn.transaction():
+            store.lock_sync(conn)
+            write_rows(conn, company_id)
+    except psycopg.errors.LockNotAvailable:
+        log.warning("the Sheet was not updated: another sync is still busy")
+
+
+def write_rows(conn: psycopg.Connection, company_id: int) -> None:
     results = store.read_results(conn, company_id)
     facts = store.read_facts(conn, [r["verdict_id"] for r in results if r["verdict_id"]])
     cells = {r["row_id"]: report.make_cells(r, facts.get(r["verdict_id"], [])) for r in results}

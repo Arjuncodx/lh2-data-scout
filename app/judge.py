@@ -1,5 +1,6 @@
 """Weighs the verified facts, lets a second model attack them, and settles the verdict."""
 
+import contextlib
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from typing import Literal
@@ -12,7 +13,9 @@ from app.score import (
     WEIGHTS,
     Fact,
     Weighed,
+    allowed_verdicts,
     biggest_gap,
+    facts_about,
     settle,
     weigh_best_asset,
 )
@@ -148,7 +151,8 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
     asset, weighed = weigh_best_asset(facts, today)
     if not facts:
         return Report(UNSURE, 0.0, None, describe(weighed), biggest_gap(weighed))
-    judgment, model = await decide(name, identity, facts, weighed, llm.judge_models())
+    about = f"Company: {name}\nWhat it is: {identity or 'unknown'}"
+    judgment, model = await decide(about, facts, today, llm.judge_models())
     models = {"judge": model}
     struck: dict[int, str] = {}
     reworded: dict[int, str] = {}
@@ -158,26 +162,30 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
         doubts, models["challenger"] = await challenge(others, judgment, facts)
         struck = {doubt.fact: doubt.problem for doubt in doubts if doubt.action == "strike"}
         reworded = reword(facts, doubts)
-        if struck:
-            facts = [fact for fact in facts if fact.number not in struck]
-            asset, weighed = weigh_best_asset(facts, today)
-            if not facts:
-                gap = biggest_gap(weighed)
-                return Report(
-                    UNSURE, 0, None, describe(weighed), gap, "", "", models, struck, reworded
+    if struck:
+        facts = [fact for fact in facts if fact.number not in struck]
+        asset, weighed = weigh_best_asset(facts, today)
+        if facts:
+            judgment, models["judge"] = await decide(about, facts, today, [model, *llm.READERS])
+        else:
+            judgment = None
+    verdict, score, corrected = UNSURE, 0.0, ""
+    if judgment:
+        # A right to license one asset never opens the door to another one.
+        verdict, score, corrected = settle(
+            judgment.verdict, facts_about(asset, facts), weighed, set(judgment.licensing_route)
+        )
+        if corrected:
+            # The text must explain the verdict that code settled on, not the one it refused.
+            with contextlib.suppress(llm.LLMUnavailable):
+                judgment, models["judge"] = await decide(
+                    about, facts, today, [model, *llm.READERS], [verdict]
                 )
-            judgment, models["judge"] = await decide(
-                name, identity, facts, weighed, [model, *llm.READERS]
-            )
-    known = {fact.number for fact in facts}
-    keep_cited(judgment, known)
-    verdict, score, corrected = settle(
-        judgment.verdict, facts, weighed, set(judgment.licensing_route)
-    )
+        keep_cited(judgment, {fact.number for fact in facts})
     return Report(
         verdict,
         score,
-        judgment.model_dump(),
+        judgment.model_dump() if judgment else None,
         describe(weighed),
         biggest_gap(weighed),
         asset,
@@ -188,10 +196,22 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
     )
 
 
-async def decide(name, identity, facts, weighed, models) -> tuple[Judgment, str]:
+async def decide(
+    about: str,
+    facts: list[Fact],
+    today: date,
+    models: list[str],
+    allowed: list[str] | None = None,
+) -> tuple[Judgment, str]:
+    asset, weighed = weigh_best_asset(facts, today)
+    if allowed is None:
+        every_right = {fact.number for fact in facts if fact.question == "rights"}
+        allowed = allowed_verdicts(facts_about(asset, facts), weighed, every_right)
+        allowed = [*allowed, UNSURE]
     prompt = (
-        f"Company: {name}\nWhat it is: {identity or 'unknown'}\n"
-        f"Biggest gap for the follow-up question: {biggest_gap(weighed)}\n\nFacts:\n"
+        f"{about}\nBiggest gap for the follow-up question: {biggest_gap(weighed)}\n"
+        f"Verdicts that the verified evidence allows: {', '.join(allowed)}. Choose one of these, "
+        "and write every sentence so that it fits that verdict.\n\nFacts:\n"
         + "\n".join(show_fact(fact) for fact in facts)
     )
     return await llm.ask(models, SYSTEM, prompt, Judgment, think=True)

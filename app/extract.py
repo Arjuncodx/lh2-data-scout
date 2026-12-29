@@ -74,12 +74,16 @@ Moderate against: customers own their data, with no word about other uses.
   A right to use data only inside the company, for its own service, research or AI models, is NOT a \
 right to license it to others: never file that as "for".
   Extract both sides when a contract has both.
+  Nearly every privacy notice says the company may share "aggregated or anonymised" information. \
+That is about statistics, not records that could train a model: file it as service_telemetry, weak. \
+A right to license de-identified records is different, and counts.
   Being a "data controller" is not ownership. Security certificates, a bankruptcy or a large \
 database are never proof of rights. Encryption, security and "we keep your data safe" say nothing about rights, \
 for or against. A normal privacy notice that is silent about de-identified data \
 is no evidence at all.
 - scarcity. For: unique collection, exclusive access, long history, regulated or specialist \
-sources. Against: scraped, public or widely sold data.
+sources. Many customers or a well-known product is not scarcity. Against: scraped, public or widely \
+sold data.
 - compliance: can it be de-identified and licensed lawfully? For: documented de-identification, \
 consent for research use, data governance, or data with little personal information. Against: \
 penalties, court orders, or sensitive personal data with no way to de-identify it. Working in a \
@@ -95,7 +99,8 @@ multi-step software with an API, a sandbox or public code. Against: no software 
 ASSET: which data the quote is about.
 - customer_content: records, documents, code or messages that customers or users put into the \
 product.
-- derived_data: de-identified or aggregated data made from customer_content.
+- derived_data: de-identified or aggregated data made from customer_content. De-identified data \
+made from the company's own labs, clinics, sensors or operations is own_operations.
 - own_operations: data the company creates itself: its own clinics, labs, sensors, staff, research, \
 transactions or archives.
 - service_telemetry: usage, performance and log statistics about its own software. Low value.

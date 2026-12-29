@@ -26,6 +26,7 @@ MAX_SITEMAPS = 4
 MAX_SITEMAP_LINKS = 3_000
 
 ROBOTS = "robots.txt asks bots not to read this page"
+NO_ANSWER = "the site did not answer"
 BLOCKED_TITLE = re.compile(
     r"just a moment|attention required|access denied|are you (a )?(human|robot)|captcha"
     r"|security check|verify you are|bot verification|pardon our interruption",
@@ -147,8 +148,8 @@ class SiteReader:
             self.signals.append(signal)
 
     async def _read_pdf(self, kind: str, url: str) -> Signal:
-        if not await self._allowed(url):
-            return Signal(kind, url, "blocked", detail=ROBOTS)
+        if problem := await self._forbidden(url):
+            return problem_signal(kind, url, problem)
         try:
             response = await self._client.get(url)
             response.raise_for_status()
@@ -162,9 +163,9 @@ class SiteReader:
         """Adds the addresses the site itself lists for search engines, often its legal pages."""
         parts = urlsplit(home)
         site = f"{parts.scheme}://{parts.netloc}"
-        await self._allowed(home)
+        await self._forbidden(home)
         rules = await self._robots[site]
-        waiting = list(rules.sitemaps)[:MAX_SITEMAPS] if rules else []
+        waiting = list(rules.sitemaps)[:MAX_SITEMAPS] if isinstance(rules, Protego) else []
         waiting = waiting or [f"{site}/sitemap.xml"]
         for number in range(MAX_SITEMAPS):
             if number >= len(waiting):
@@ -182,8 +183,8 @@ class SiteReader:
     async def _open(
         self, context: BrowserContext, kind: str, url: str, screenshot: bool = False
     ) -> Signal:
-        if not await self._allowed(url):
-            return Signal(kind, url, "blocked", detail=ROBOTS)
+        if problem := await self._forbidden(url):
+            return problem_signal(kind, url, problem)
         page = await context.new_page()
         skipped = {"media", "font"} | (set() if screenshot else {"image"})
 
@@ -216,7 +217,7 @@ class SiteReader:
         self.embeds += content["embeds"]
         status = response.status if response else 0
         if response and response.status_text == UNREACHABLE:
-            return Signal(kind, url, "failed", detail="the site did not answer")
+            return Signal(kind, url, "failed", detail=NO_ANSWER)
         text = clean_text(content["text"])
         result, detail = judge_page(status, content["title"], text, content["login"])
         if result != "ok":
@@ -225,22 +226,35 @@ class SiteReader:
             kind, final_url, result, text, detail, source=page_key(final_url), screenshot=image
         )
 
-    async def _allowed(self, url: str) -> bool:
+    async def _forbidden(self, url: str) -> str:
+        """Why we may not open this address, or nothing if we may."""
         parts = urlsplit(url)
         site = f"{parts.scheme}://{parts.netloc}"
         if site not in self._robots:
             self._robots[site] = asyncio.create_task(self._read_robots(site))
         rules = await self._robots[site]
-        return rules is None or rules.can_fetch(url, BOT_NAME)
+        if isinstance(rules, str):
+            return rules
+        return "" if rules is None or rules.can_fetch(url, BOT_NAME) else ROBOTS
 
-    async def _read_robots(self, site: str) -> Protego | None:
+    async def _read_robots(self, site: str) -> Protego | str | None:
+        """The rules, nothing if there are none, or a problem. The standard (RFC 9309) says: no
+        file means everything is allowed, but a server in trouble means nothing is allowed."""
         try:
-            response = await self._client.get(f"{site}/robots.txt")
+            response = await self._client.get(f"{site}/robots.txt", timeout=12)
         except httpx.HTTPError:
-            return None  # If the site is really down, opening the page will say so.
+            return NO_ANSWER
+        if response.reason_phrase == UNREACHABLE:
+            return NO_ANSWER
+        if response.status_code >= 500:
+            return f"robots.txt is broken (HTTP {response.status_code}), so we stay away"
         if response.status_code != 200 or "<html" in response.text[:500].lower():
             return None
         return Protego.parse(response.text[:500_000])
+
+
+def problem_signal(kind: str, url: str, problem: str) -> Signal:
+    return Signal(kind, url, "blocked" if problem == ROBOTS else "failed", detail=problem)
 
 
 def judge_page(status: int, title: str, text: str, has_login: bool) -> tuple[str, str]:

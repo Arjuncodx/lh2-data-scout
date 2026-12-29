@@ -11,7 +11,7 @@ FAST = "gemini-3.5-flash-lite"
 READERS = [FAST, "gemini-3.1-flash-lite"]  # For planning and extraction; the second is a backup.
 CHALLENGER = "openai/gpt-oss-120b"
 LONGEST_WAIT = 20  # A limit that lasts longer than this means: use the next model instead.
-TIMEOUT_SECONDS = 75
+TIMEOUT_SECONDS = 60
 
 
 class Answer(BaseModel):
@@ -56,6 +56,9 @@ async def ask[T: Answer](
                     if limit.seconds > LONGEST_WAIT:
                         break
                     wait = limit.seconds
+                except httpx.TimeoutException:
+                    problems.append(f"{model}: no answer in {TIMEOUT_SECONDS} seconds")
+                    break  # Waiting twice would eat the time of the other models.
                 except (httpx.HTTPError, ValidationError, LookupError, ValueError) as error:
                     status = getattr(getattr(error, "response", None), "status_code", "")
                     problems.append(f"{model}: {type(error).__name__} {status}".strip())

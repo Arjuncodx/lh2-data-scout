@@ -11,6 +11,7 @@ from app.score import (
     Fact,
     biggest_gap,
     evidence_score,
+    facts_about,
     settle,
     weigh,
     weigh_best_asset,
@@ -84,7 +85,7 @@ STRONG_COMPANY = [
 
 def decide(facts, chosen, route=frozenset({2})):
     asset, weighed = weigh_best_asset(facts, TODAY)
-    return (asset, *settle(chosen, facts, weighed, set(route)))
+    return (asset, *settle(chosen, facts_about(asset, facts), weighed, set(route)))
 
 
 def test_pursue_needs_a_verified_route():
@@ -187,3 +188,44 @@ def test_a_shop_with_one_nice_sentence_is_not_explore():
 def test_the_follow_up_question_is_never_about_timing():
     known = [fact(n, q) for n, q in enumerate(("data", "rights", "scarcity", "compliance"), 1)]
     assert biggest_gap(weigh(known, TODAY)) != "timing"
+
+
+def test_a_licence_for_one_asset_never_unlocks_another():
+    """ChatGPT's test: customers' records are valuable, only usage figures may be licensed."""
+    facts = [
+        fact(1, "data", kind="terms", asset="customer_content"),
+        fact(2, "data", kind="website", asset="customer_content"),
+        fact(3, "rights", "against", kind="terms", asset="customer_content"),
+        fact(4, "rights", kind="terms", asset="own_operations"),
+        fact(5, "rights", kind="privacy", asset="derived_data"),
+        fact(6, "rights", kind="filing", asset="derived_data"),
+    ]
+    asset, verdict, *_ = decide(facts, PURSUE, route={4})
+    assert (asset, verdict) == ("customers' data", EXPLORE)
+    assert decide(facts, PURSUE, route={5})[1] == PURSUE
+
+
+def test_many_pages_about_customers_data_do_not_hide_a_licensable_asset():
+    """Gemini's test: a camera maker owns its road videos, but its site talks about software."""
+    facts = [
+        *(
+            fact(n, "data", kind=k, asset="customer_content")
+            for n, k in enumerate(("website", "jobs", "terms", "filing"), 1)
+        ),
+        fact(5, "rights", "against", kind="terms", asset="customer_content"),
+        fact(6, "data", kind="website", asset="own_operations"),
+        fact(7, "rights", kind="terms", asset="own_operations"),
+        fact(8, "compliance", kind="privacy"),
+    ]
+    assert decide(facts, PURSUE, route={7})[:2] == ("its own data", PURSUE)
+
+
+def test_a_quiet_company_without_news_can_still_be_explored():
+    """Gemini's test: 170 private radiology clinics with no layoffs, no filings and no news."""
+    quiet = [
+        fact(1, "data", asset="own_operations"),
+        fact(2, "scarcity", strength="moderate", asset="own_operations"),
+    ]
+    assert decide(quiet, EXPLORE)[1] == EXPLORE
+    loud = [fact(1, "data", strength="weak"), fact(2, "timing", kind="news")]
+    assert decide(loud, EXPLORE)[1] == UNSURE

@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 ALLOWED_PORTS = {80, 443}
 CONNECT_SECONDS = 15
+MAX_CONNECTION_BYTES = 60_000_000
 UNREACHABLE = "Site Unreachable"
 # These IPv6 ranges can carry a hidden IPv4 address inside them.
 IPV4_CARRIERS = [ipaddress.ip_network(net) for net in ("64:ff9b::/96", "2002::/16", "2001::/32")]
@@ -69,7 +70,7 @@ class SafeProxy:
                 client_out.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
             copies = [
                 asyncio.create_task(copy(client_in, site_out)),
-                asyncio.create_task(copy(site_in, client_out)),
+                asyncio.create_task(copy(site_in, client_out, MAX_CONNECTION_BYTES)),
             ]
             _, unfinished = await asyncio.wait(copies, return_when=asyncio.FIRST_COMPLETED)
             for task in unfinished:
@@ -119,8 +120,12 @@ def parse_head(head: bytes) -> tuple[str, int, bytes]:
     return parts.hostname, parts.port or 80, "\r\n".join(lines).encode("latin-1")
 
 
-async def copy(source: asyncio.StreamReader, target: asyncio.StreamWriter) -> None:
+async def copy(
+    source: asyncio.StreamReader, target: asyncio.StreamWriter, limit: float = float("inf")
+) -> None:
+    """Stops at the limit, so an endless answer cannot fill the memory, whatever its header says."""
     with contextlib.suppress(OSError):
-        while data := await source.read(65536):
+        while limit > 0 and (data := await source.read(65536)):
+            limit -= len(data)
             target.write(data)
             await target.drain()

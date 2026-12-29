@@ -56,8 +56,8 @@ async def test_a_short_limit_and_a_bad_answer_are_tried_once_more(models):
 
 async def test_when_every_model_fails_the_error_says_so_without_secrets(models):
     script, _ = models
-    script |= {"gemini-x": [httpx.ReadTimeout("key=SECRET")] * 2}
-    with pytest.raises(llm.LLMUnavailable, match="gemini-x: ReadTimeout") as error:
+    script |= {"gemini-x": [httpx.ConnectError("key=SECRET")] * 2}
+    with pytest.raises(llm.LLMUnavailable, match="gemini-x: ConnectError") as error:
         await llm.ask(["gemini-x"], "", "", Shape)
     assert "SECRET" not in str(error.value)
 
@@ -86,3 +86,10 @@ def test_the_schema_has_no_references_and_forbids_extra_fields():
     assert "$" not in str(schema) and "default" not in str(schema)
     assert "title" in schema["properties"]  # A field may be called "title".
     assert schema["properties"]["title"]["additionalProperties"] is False
+
+
+async def test_a_slow_model_is_not_asked_twice(models):
+    script, called = models
+    script |= {"gemini-x": [httpx.ReadTimeout("")], "gemini-y": [GOOD]}
+    assert (await llm.ask(["gemini-x", "gemini-y"], "", "", Shape))[1] == "gemini-y"
+    assert called == ["gemini-x", "gemini-y"]

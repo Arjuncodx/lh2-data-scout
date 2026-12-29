@@ -70,26 +70,35 @@ class Weighed:
         return (1 - math.exp(-self.total)) * abs(self.supports - self.opposes) / self.total
 
 
-def weigh_best_asset(facts: list[Fact], today: date) -> tuple[str, dict[str, Weighed]]:
-    """Weighs every asset on its own and returns the one with the best chance of a licence."""
-    present = {fact.asset for fact in facts if fact.question == "data" and fact.direction == "for"}
-    assets = {
+def asset_groups(facts: list[Fact]) -> dict[str, set[str]]:
+    if "customer_content" not in {fact.asset for fact in facts}:
+        # No customers' records in sight, so the de-identified data is made from its own.
+        return {"its own data": {"own_operations", "derived_data"}}
+    return {
         "customers' data": {"customer_content", "derived_data"},
         "its own data": {"own_operations"},
     }
-    if "customer_content" not in {fact.asset for fact in facts}:
-        # No customers' records in sight, so the de-identified data is made from its own.
-        assets = {"its own data": {"own_operations", "derived_data"}}
+
+
+def weigh_best_asset(facts: list[Fact], today: date) -> tuple[str, dict[str, Weighed]]:
+    """Weighs every asset on its own and returns the one with the best chance of a licence."""
+    present = {fact.asset for fact in facts if fact.question == "data" and fact.direction == "for"}
     options = {}
-    for name, classes in assets.items():
-        weighed = weigh([f for f in facts if belongs(f, classes)], today)
+    for name, classes in asset_groups(facts).items():
+        weighed = weigh(facts_about(name, facts), today)
         if present & classes and weighed["data"].supports >= MIN_ASSET_DATA:
             options[name] = weighed
     if not options:
-        return "", weigh([fact for fact in facts if fact.asset not in NOT_AN_ASSET], today)
-    # A small side dataset must not hide that customers own the valuable one.
+        return "", weigh(facts_about("", facts), today)
+    # A small side dataset must not hide that customers own the valuable one, unless a contract
+    # shows that it can be licensed: the number of pages about an asset is not its value.
     richest = max(weighed["data"].supports for weighed in options.values())
-    options = {n: w for n, w in options.items() if w["data"].supports > richest / 2}
+    options = {
+        name: weighed
+        for name, weighed in options.items()
+        if weighed["data"].supports > richest / 2
+        or weighed["rights"].supports > weighed["rights"].opposes
+    }
 
     def chance(name: str) -> tuple[float, float]:
         rights = options[name]["rights"]
@@ -97,6 +106,14 @@ def weigh_best_asset(facts: list[Fact], today: date) -> tuple[str, dict[str, Wei
 
     best = max(options, key=chance)
     return best, options[best]
+
+
+def facts_about(asset: str, facts: list[Fact]) -> list[Fact]:
+    """The facts that count for one asset. Without an asset, everything but low-value data."""
+    if not asset:
+        return [fact for fact in facts if fact.asset not in NOT_AN_ASSET]
+    classes = asset_groups(facts)[asset]
+    return [fact for fact in facts if belongs(fact, classes)]
 
 
 def belongs(fact: Fact, classes: set[str]) -> bool:
@@ -145,7 +162,7 @@ def evidence_score(verdict: str, weighed: dict[str, Weighed]) -> float:
 def allowed_verdicts(
     facts: list[Fact], weighed: dict[str, Weighed], licensing_route: set[int]
 ) -> list[str]:
-    """Every verdict the verified facts allow."""
+    """Every verdict that the facts about one asset allow."""
     data, rights, compliance = weighed["data"], weighed["rights"], weighed["compliance"]
     has_route = any(
         fact.number in licensing_route
@@ -164,7 +181,15 @@ def allowed_verdicts(
         allowed.append(EXPLORE)
     if data.opposes > data.supports or rights.opposes > rights.supports:
         allowed.append(PASS)
-    return [v for v in allowed if evidence_score(v, weighed) >= MIN_SCORE]
+    return [verdict for verdict in allowed if is_enough(verdict, weighed)]
+
+
+def is_enough(verdict: str, weighed: dict[str, Weighed]) -> bool:
+    """Timing says when to call, not what we know: a quiet company with good data still counts."""
+    if verdict == PASS:
+        return evidence_score(verdict, weighed) >= MIN_SCORE
+    without_timing = evidence_score(verdict, weighed | {"timing": Weighed()})
+    return without_timing / (1 - WEIGHTS["timing"]) >= MIN_SCORE
 
 
 def settle(

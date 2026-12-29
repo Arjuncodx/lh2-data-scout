@@ -52,6 +52,13 @@ async def test_robots_txt_is_respected(test_site, reader):
     assert (reader.signals[0].status, reader.signals[0].text) == ("blocked", "")
 
 
+async def test_a_broken_robots_txt_means_stay_away(test_site, reader):
+    test_site["ill.test/robots.txt"] = (503, {}, "")
+    test_site["ill.test/"] = (200, {}, LONG)
+    home = await reader.read_home("ill.test")
+    assert home.status == "failed" and "stay away" in home.detail
+
+
 async def test_an_address_is_opened_only_once(test_site, reader):
     test_site["shop.test/a"] = (200, {}, LONG)
     await reader.read_all([("terms", "http://shop.test/a"), ("website", "http://shop.test/a/")])

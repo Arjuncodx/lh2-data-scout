@@ -168,3 +168,9 @@ def test_the_queue_drives_itself_and_stops_at_the_limit(database, fake_sheet, mo
     client.post("/api/work?left=1", headers=own)
     assert started == [8, 7]
     assert client.post("/api/work").status_code == 401
+
+
+def test_new_rules_make_an_old_verdict_old(monkeypatch):
+    before = worker.content_hash([])
+    monkeypatch.setattr(worker, "RULES", "other rules")
+    assert worker.content_hash([]) != before
