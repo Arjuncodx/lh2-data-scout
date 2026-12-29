@@ -22,7 +22,9 @@ def client(monkeypatch):
     monkeypatch.setenv("SYNC_TOKEN", "good")
     monkeypatch.setattr(access, "github_keys", Keys)
     started = []
-    monkeypatch.setattr(sync, "run_sync", lambda who: started.append(who) or {"more": False})
+    monkeypatch.setattr(
+        sync, "run_sync", lambda who, run_id=None: started.append(who) or {"more": False}
+    )
     client = TestClient(main.app)
     client.started = started
     return client

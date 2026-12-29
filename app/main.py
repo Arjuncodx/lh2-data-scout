@@ -19,13 +19,14 @@ SECONDS_BETWEEN_CLICKS = 120  # Anybody can press the button, so it works only t
 MESSAGES = {
     "started": "The agent read the Sheet and is working on what is new. This page updates itself.",
     "nothing": "The agent read the Sheet. Everything in it is already checked.",
+    "sheet": "The Google Sheet did not answer. The next scheduled run tries again.",
     "wait": "A run started less than two minutes ago. Please wait a moment.",
 }
 HEADERS = {
     "Content-Security-Policy": (
-        "default-src 'self'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; "
-        "font-src https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'; "
-        "form-action 'self'"
+        "default-src 'none'; script-src 'self'; img-src 'self'; form-action 'self'; "
+        "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; "
+        "font-src https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -117,15 +118,21 @@ def show_picture(company_id: int) -> Response:
 
 
 @app.post("/run")
-def run_now() -> RedirectResponse:
+def run_now(request: Request) -> RedirectResponse:
     """The button on the web page. It needs no password, so it works only every two minutes."""
+    if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+        raise HTTPException(403, "Use the button on our own page")
     with store.connect() as conn:
         store.prepare(conn)
-        seconds = store.seconds_since_run(conn)
-    if seconds is not None and seconds < SECONDS_BETWEEN_CLICKS:
+        run_id = store.reserve_run(conn, "web page", SECONDS_BETWEEN_CLICKS)
+    if run_id is None:
         message = "wait"
     else:
-        message = "started" if sync_and_work("web page")["more"] else "nothing"
+        try:
+            message = "started" if sync_and_work("web page", run_id)["more"] else "nothing"
+        except sheet.SheetError as error:
+            log.warning("run %s: %s", run_id, error)
+            message = "sheet"
     return RedirectResponse(f"/?message={message}", status_code=303)
 
 
@@ -201,8 +208,8 @@ def work(left: int = 1) -> dict:
     return result
 
 
-def sync_and_work(started_by: str) -> dict:
-    result = sync.run_sync(started_by)
+def sync_and_work(started_by: str, run_id: int | None = None) -> dict:
+    result = sync.run_sync(started_by, run_id)
     if result["more"]:
         start_worker(JOBS_PER_RUN)
     return result

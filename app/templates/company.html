@@ -120,7 +120,7 @@
     <summary>Where we looked: {{ d.read }} of {{ d.sources | length }} sources could be read</summary>
     <table>
       <thead><tr><th>Source</th><th>Address</th><th>Result</th></tr></thead>
-      <tbody>{% for s in d.sources %}<tr><td>{{ s.kind_name }}</td><td class="address">{% if s.url %}<a href="{{ s.url }}" rel="noopener noreferrer nofollow" target="_blank">{{ s.url }}</a>{% endif %}</td><td>{{ s.status_name }}{% if s.detail %}: {{ s.detail }}{% endif %}<span class="small">{{ s.when }}</span></td></tr>{% endfor %}</tbody>
+      <tbody>{% for s in d.sources %}<tr><td>{{ s.kind_name }}</td><td class="address">{% if s.status == "ok" and s.url %}<a href="{{ s.url }}" rel="noopener noreferrer nofollow" target="_blank">{{ s.url }}</a>{% else %}{{ s.url }}{% endif %}</td><td>{{ s.status_name }}{% if s.detail %}: {{ s.detail }}{% endif %}<span class="small">{{ s.when }}</span></td></tr>{% endfor %}</tbody>
     </table>
   </details>
   <details>

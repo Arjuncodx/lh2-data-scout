@@ -16,6 +16,7 @@ MAX_ATTEMPTS = 3
 LEASE_SECONDS = 300
 REFRESH_DAYS = 7
 SYNC_LOCK = 20261230  # Any fixed number works; every sync uses the same one.
+RUN_LOCK = 20261231
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS companies (
@@ -428,10 +429,16 @@ def read_picture(conn: psycopg.Connection, company_id: int) -> bytes | None:
     return row and row[0]
 
 
-def seconds_since_run(conn: psycopg.Connection) -> float | None:
-    return conn.execute("SELECT extract(epoch FROM now() - max(started_at)) FROM runs").fetchone()[
-        0
-    ]
+def reserve_run(conn: psycopg.Connection, started_by: str, pause: int) -> int | None:
+    """Starts a run, but only if none began in the last seconds. Two clicks at once start one."""
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (RUN_LOCK,))
+        # clock_timestamp, because now() is the moment before we waited for the lock.
+        recent = conn.execute(
+            "SELECT 1 FROM runs WHERE started_at > clock_timestamp() - make_interval(secs => %s)",
+            (pause,),
+        ).fetchone()
+        return None if recent else start_run(conn, started_by)
 
 
 def start_run(conn: psycopg.Connection, started_by: str) -> int:

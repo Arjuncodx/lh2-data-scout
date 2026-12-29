@@ -9,10 +9,11 @@ RUNS_TO_REFRESH = 10
 log = logging.getLogger(__name__)
 
 
-def run_sync(started_by: str) -> dict:
+def run_sync(started_by: str, run_id: int | None = None) -> dict:
+    """The run can already be in the database, if somebody had to reserve it first."""
     with store.connect() as conn:
         store.prepare(conn)
-        run_id = store.start_run(conn, started_by)
+        run_id = run_id or store.start_run(conn, started_by)
         rows: list[dict[str, str]] = []
         queued = written = unsynced = 0
         problem = "stopped halfway"

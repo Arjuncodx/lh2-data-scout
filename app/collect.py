@@ -10,8 +10,8 @@ import httpx
 from playwright.async_api import async_playwright
 
 from app import feeds, filings, research
-from app.evidence import Signal
-from app.pages import BOT_NAME, SiteReader
+from app.evidence import Signal, mentions
+from app.pages import BOT_NAME, SiteReader, same_site
 from app.safety import SafeProxy
 
 SITE_SECONDS = 110
@@ -93,6 +93,7 @@ async def read_web(
     except Exception as error:  # noqa: BLE001 - a crash must not lose the pages we already have.
         problem = type(error).__name__
     findings.signals = reader.signals if reader else []
+    refuse_other_companies(findings.signals, name, domain)
     if not findings.signals:
         failed = Signal("website", f"https://{domain}/", "failed", detail=problem or "not read")
         findings.signals.append(failed)
@@ -113,6 +114,21 @@ async def research_site(
     )
     await reader.read_all(pages + [("news", item.url) for item in news])
     add_headlines(reader.signals, news)
+
+
+def refuse_other_companies(signals: list[Signal], name: str, domain: str) -> None:
+    """Many sites link to a policy of Google or another partner. It says nothing about this company.
+
+    A page on another website counts only if it names the company, as a hosted trust center does.
+    """
+    home = next((s.url for s in signals if s.kind == "website"), f"https://{domain}/")
+    for signal in signals:
+        ours = same_site(home, signal.url) or same_site(f"https://{domain}/", signal.url)
+        if signal.kind == "news" or signal.status != "ok" or ours:
+            continue
+        if not any(mentions(word, signal.text) for word in (name, domain.split(".")[0])):
+            signal.status, signal.text = "empty", ""
+            signal.detail = "a page of another company that does not name this one"
 
 
 def add_headlines(signals: list[Signal], news: list[Signal]) -> None:

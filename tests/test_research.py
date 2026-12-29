@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from app import feeds, filings, lookup, research
+from app import collect, feeds, filings, lookup, research
 from app.evidence import Signal
 
 HOME = Signal("website", "https://acme.com/", "ok", "Acme records things.")
@@ -143,3 +143,19 @@ async def test_a_website_named_by_the_ai_is_still_checked(saved_ai, monkeypatch)
     saved_ai.answers["Website"] = {"domain": "http://127.0.0.1/"}
     await lookup.find_website("Acme")
     assert "127.0.0.1" not in opened
+
+
+def test_the_policy_of_another_company_is_not_evidence():
+    def page(kind, url, text):
+        return Signal(kind, url, "ok", text)
+
+    signals = [
+        page("website", "https://www.acme-health.com/", "Welcome"),
+        page("terms", "https://legal.acme-health.com/t", "The customer owns the data"),
+        page("privacy", "https://policies.google.com/privacy", "Google collects information"),
+        page("terms", "https://trust.example.com/x", "Acme Health is certified"),
+        page("news", "https://paper.example.com/x", "A merger"),
+    ]
+    collect.refuse_other_companies(signals, "Acme Health, Inc.", "acme-health.com")
+    assert [signal.status for signal in signals] == ["ok", "ok", "empty", "ok", "ok"]
+    assert "another company" in signals[2].detail and not signals[2].text
