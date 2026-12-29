@@ -64,7 +64,8 @@ class Judgment(llm.Answer):
         description="Rights facts that show a realistic way to license the data. Empty if none"
     )
     ai_training: Training = Field(
-        description="May this data be used to train AI models of others? Usually not stated"
+        description="May the data asset of this verdict be used to train AI models of others? "
+        "Usually not stated. A rule about another product or test does not answer this"
     )
     follow_up_question: str
     would_change_my_mind: list[str] = Field(description="Two or three missing facts")
@@ -136,7 +137,8 @@ service or its own AI, is not a licensing route.
 
 OUTPUT
 - Every reason cites the numbers of the facts that prove it. Every sentence of your answer says \
-only what the facts prove. Holding a lot of data is not owning it. Never add data types, amounts or \
+only what the facts prove. Holding a lot of data is not owning it, and a right to use or sell data is not owning it \
+either: write "owns" only if a quote says so, and "only" or "all" only if a quote says that. Never add data types, amounts or \
 owners that no quote names, and never turn a rule about one product or program into a rule about \
 the whole company or other data.
 - Write plain, short English that a busy founder understands at once. Do not put fact numbers in \
@@ -186,6 +188,7 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
     unproven: list[str] = []
     if judgment.verdict != UNSURE:
         # A wrong PASS hides a good company, so it is challenged like the others.
+        keep_cited(judgment, {fact.number for fact in facts})
         others = llm.challengers_for(model)
         doubts, unproven, models["challenger"] = await challenge(others, judgment, facts)
         struck = {doubt.fact: doubt.problem for doubt in doubts if doubt.action == "strike"}
@@ -266,13 +269,19 @@ async def challenge(
 ) -> tuple[list[Doubt], list[str], str]:
     """A different model looks for claims and sentences that go further than the quotes."""
     cited = {n for reason in judgment.reasons for n in reason.facts}
-    cited |= set(judgment.licensing_route)
+    cited |= {*judgment.licensing_route, *judgment.ai_training.facts}
     # Facts the judge did not use still count in the score, so they are checked too.
     important = ("rights", "data", "compliance")
     checked = sorted(facts, key=lambda f: (f.number not in cited, f.question not in important))
     checked = checked[:MAX_CHALLENGED]
     draft = [judgment.what_they_have, judgment.who_can_license_it]
     draft += [reason.text for reason in judgment.reasons]
+    if judgment.ai_training.facts:
+        numbers = ", ".join(str(number) for number in judgment.ai_training.facts)
+        draft.append(
+            f"Training AI models of others with this data is {judgment.ai_training.answer} "
+            f"(from facts {numbers})."
+        )
     prompt = "Facts:\n" + "\n".join(
         f"{fact.number}. Filed as {fact.direction} {fact.question}.\n"
         f'   Quote: "{fact.quote}"\n   Claim: {fact.claim}'
@@ -283,8 +292,8 @@ async def challenge(
         answer, model = await llm.ask(models, CHALLENGE, prompt, Doubts)
     except llm.LLMUnavailable:
         return [], [], "not available"  # Shown openly in the dossier.
-    numbers = {fact.number for fact in checked}
-    return [doubt for doubt in answer.doubts if doubt.fact in numbers], answer.unproven, model
+    known = {fact.number for fact in checked}
+    return [doubt for doubt in answer.doubts if doubt.fact in known], answer.unproven, model
 
 
 def reword(facts: list[Fact], doubts: list[Doubt]) -> dict[int, str]:

@@ -271,3 +271,13 @@ async def test_sentences_that_no_fact_proves_are_written_again(saved_ai):
     doubts, second = [prompt for name, prompt in saved_ai.asked][1:3]
     assert "Draft answer:" in doubts and "They can." in doubts
     assert "no fact names an owner" in second and report.verdict == PURSUE
+
+
+async def test_the_answer_about_ai_training_is_checked_too(saved_ai):
+    """Duolingo's rule about one English test was shown as a rule about all its data."""
+    draft = answer(PURSUE, [1, 2], [2]) | {"ai_training": {"answer": "forbidden", "facts": [3]}}
+    saved_ai.answers |= {"Judgment": draft, "Doubts": {"doubts": [], "unproven": []}}
+    await judge.judge("Acme", "", copy.deepcopy(GOOD_FACTS), TODAY)
+    doubts = saved_ai.asked[1][1]
+    assert "data is forbidden (from facts 3)" in doubts
+    assert "invented" not in doubts  # Its fact does not exist, so nobody needs to check it.
