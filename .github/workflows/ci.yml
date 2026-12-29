@@ -43,4 +43,4 @@ jobs:
       - name: The image starts and answers
         run: |
           docker run -d -p 8000:80 lh2-data-scout
-          curl -sS --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8000/
+          curl -sSf --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8000/api/health

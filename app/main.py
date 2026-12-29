@@ -1,6 +1,7 @@
 """The web app: pages for people, addresses for programs, and the doors that start work."""
 
 import logging
+import os
 from pathlib import Path
 from typing import Annotated
 
@@ -126,6 +127,12 @@ def run_now() -> RedirectResponse:
     else:
         message = "started" if sync_and_work("web page")["more"] else "nothing"
     return RedirectResponse(f"/?message={message}", status_code=303)
+
+
+@app.get("/api/health")
+def health() -> dict:
+    """Says which version is running, without touching the database."""
+    return {"ok": True, "version": os.environ.get("VERCEL_GIT_COMMIT_SHA", "local")[:7]}
 
 
 @app.get("/api/companies")

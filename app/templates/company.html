@@ -35,7 +35,7 @@
       <dt>What they have</dt><dd>{{ d.judgment.what_they_have }}</dd>
       <dt>Who can license it</dt><dd>{{ d.judgment.who_can_license_it }}</dd>
       <dt>What to do</dt><dd>{{ d.judgment.recommendation }}</dd>
-      <dt>AI training by others</dt><dd><mark class="{{ d.training[0] }}">{{ d.training[1] }}</mark> {{ refs(d.judgment.ai_training.facts) }}</dd>
+      <dt>AI training by others</dt><dd><mark class="{{ d.training[0] }}">{{ d.training[1] }}</mark>{% if d.training[0] != "none" %} {{ refs(d.judgment.ai_training.facts) }}{% endif %}</dd>
     </dl>
     <section class="ask">
       <h2>Question to ask them</h2>
