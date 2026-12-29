@@ -87,7 +87,7 @@ flowchart TB
 ## Honest limits
 
 - It reads public pages. A private contract can say the opposite, which is why each verdict ends with a question to ask.
-- Small companies with a tiny website often end as EXPLORE or INSUFFICIENT EVIDENCE. For them a call is better than a crawler.
+- It favours companies that publish a lot. A regional laboratory or a call center can be a better supplier, but with a tiny website it often ends as INSUFFICIENT EVIDENCE. For such companies a call is better than a crawler.
 - The weights, and the rule that a verdict needs at least 35% evidence, are my starting values. They are not learned from real LH2 decisions.
 - Several rules came from mistakes I saw on Stripe, Linear, Tempus and Duolingo, so those four look better than an unknown company would.
 - The preferred judge allows about 20 answers a day for free. After that another model judges, and the dossier names it.
@@ -112,8 +112,9 @@ flowchart TB
 ## What I would build next
 
 1. Let LH2's team mark verdicts as right or wrong in the Sheet, and test every change of the rules on companies that were not used to make them.
-2. Paid AI limits, so that the best judge handles every company.
-3. A weekly message with only the companies whose verdict changed, and why.
+2. The size and owner of a company, because a licence that matters to a firm of 40 people means nothing to a giant.
+3. Paid AI limits, so that the best judge handles every company.
+4. A weekly message with only the companies whose verdict changed, and why.
 
 ## Run it yourself
 
