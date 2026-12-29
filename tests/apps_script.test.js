@@ -225,3 +225,12 @@ test('the clock sends its own signed call, so the history can name it', () => {
   assert.ok(calls[0].url.endsWith('/api/sheet-edit'));
   assert.equal(JSON.parse(JSON.parse(calls[0].payload).payload).action, 'clock');
 });
+
+test('a row whose name was deleted does not hide another row with the same ID', () => {
+  read();
+  addRow('Acme');
+  const id = read()[0]['Row ID'];
+  grid.push([...grid[1]]);
+  grid[1][0] = '';
+  assert.deepEqual(read().map((row) => row['Row ID']), [id]);
+});

@@ -140,6 +140,13 @@ def test_a_job_belongs_to_the_run_that_started_it(database, fake_sheet):
     assert count(database, "jobs", f"run_id = {ours}") == 1
 
 
+def test_a_very_long_name_is_cut(database, fake_sheet):
+    fake_sheet.add("A" * 50_000, "acme.com")
+    run_sync("test")
+    assert run_sync("test")["queued"] == 0
+    assert count(database, "companies", "length(name) = 300") == 1
+
+
 def test_a_corrected_website_replaces_the_old_job(database, fake_sheet):
     row = fake_sheet.add("Acme", "acmee.com")
     run_sync("test")

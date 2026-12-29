@@ -6,6 +6,7 @@ from app import report, sheet, store
 from app.website import domain_of
 
 RUNS_TO_REFRESH = 10
+MAX_INPUT = 300  # A name goes into every AI prompt, so nobody may paste a whole page there.
 log = logging.getLogger(__name__)
 
 
@@ -51,7 +52,7 @@ def save_rows(conn, rows: list[dict[str, str]]) -> None:
     store.remove_other_rows(conn, [row["Row ID"] for row in rows])
     known = store.read_inputs(conn)
     for row in rows:
-        inputs = (row["Company"].strip(), row["Website"].strip())
+        inputs = (row["Company"].strip()[:MAX_INPUT], row["Website"].strip()[:MAX_INPUT])
         if known.get(row["Row ID"]) != inputs:
             company_id = store.save_company(conn, inputs[0], domain_of(inputs[1]), row["Row ID"])
             store.save_row(conn, row["Row ID"], company_id, *inputs)

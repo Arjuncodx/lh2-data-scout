@@ -201,9 +201,10 @@ function readRows_(table) {
   return values_(table)
     .map((row) => Object.fromEntries(HEADERS.map((header) => [header, row[column[header]]])))
     .filter((row) => {
-      const usable = row['Company'].trim() && UUID.test(row['Row ID']) && !returned.has(row['Row ID']);
-      returned.add(row['Row ID']);
-      return usable;
+      const id = row['Row ID'];
+      if (!row['Company'].trim() || !UUID.test(id) || returned.has(id)) return false;
+      returned.add(id);
+      return true;
     });
 }
 
