@@ -14,7 +14,7 @@ from app.evidence import Signal
 
 BUDGET_SECONDS = 240  # Vercel stops a request after 300 seconds; the rest is for the Sheet.
 RULES = f"{extract.SYSTEM}{judge.SYSTEM}{judge.CHALLENGE}{score.WEIGHTS}{score.SOURCE}"
-AI_LIMIT_MINUTES = 20
+AI_WAIT_MINUTES = (20, 120)  # Free limits often come back earlier than the service says.
 log = logging.getLogger(__name__)
 one_at_a_time = threading.Lock()  # Two browsers do not fit in the memory of one container.
 
@@ -36,7 +36,9 @@ def work_once() -> dict:
         with store.connect() as conn:
             show_in_sheet(conn, job.company_id)
             sync.show_history(conn)
-            return {"state": state, "company": name, "more": store.has_ready_job(conn)}
+            # Without an AI the next company would only fail too, so this run stops here.
+            more = state != "waiting" and store.has_ready_job(conn)
+            return {"state": state, "company": name, "more": more}
     finally:
         one_at_a_time.release()
 
@@ -50,7 +52,9 @@ def research(job: store.Job, seconds: float) -> str:
         with store.connect() as conn:
             # Not the company's fault, so this does not count as an attempt.
             problem = f"AI limit reached ({error})"[:500]
-            store.put_back(conn, job, problem, AI_LIMIT_MINUTES, job.attempts - 1)
+            shortest, longest = AI_WAIT_MINUTES
+            minutes = min(max(error.seconds / 60, shortest), longest)
+            store.put_back(conn, job, problem, round(minutes), job.attempts - 1)
         return "waiting"
     except Exception as error:
         # One broken company must never stop the others.

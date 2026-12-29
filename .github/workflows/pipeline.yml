@@ -39,7 +39,7 @@ jobs:
             result=$(call /api/work) || { echo "Company $number: no answer: $result"; continue; }
             echo "Company $number: $result"
             case $(jq -r .state <<< "$result") in
-              idle) break ;;
+              idle|waiting) break ;;
               busy) sleep 30 ;;
             esac
           done

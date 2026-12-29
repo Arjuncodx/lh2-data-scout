@@ -38,6 +38,10 @@ class Answer(BaseModel):
 class LLMUnavailable(Exception):
     """No model could answer. The saved signals stay, and the job waits for the next run."""
 
+    def __init__(self, problem: str, seconds: float = 0):
+        super().__init__(problem)
+        self.seconds = seconds  # Until the first model has free calls again, if it told us.
+
 
 class Limited(Exception):
     def __init__(self, seconds: float):
@@ -66,7 +70,8 @@ async def ask[T: Answer](
     A busy model is left at once for the next one. If all of them fail, those that are only busy
     for a moment are asked again.
     """
-    problems = []
+    problems: list[str] = []
+    limits: list[float] = []
     models = list(dict.fromkeys(models))
     async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
         for round_number in range(ROUNDS):
@@ -80,6 +85,7 @@ async def ask[T: Answer](
                     except Limited as limit:
                         problems.append(f"{model}: limit reached")
                         busy[model] = limit.seconds
+                        limits.append(limit.seconds)
                         break
                     except httpx.TimeoutException:
                         problems.append(f"{model}: no answer in {TIMEOUT_SECONDS} seconds")
@@ -96,7 +102,7 @@ async def ask[T: Answer](
             if not models or round_number == ROUNDS - 1:
                 break
             await asyncio.sleep(min(busy[model] for model in models))
-    raise LLMUnavailable("; ".join(problems))
+    raise LLMUnavailable("; ".join(problems), min(limits, default=0))
 
 
 async def call_gemini(client, model, system, prompt, shape, think) -> str:

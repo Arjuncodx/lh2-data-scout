@@ -119,3 +119,13 @@ def test_new_rules_make_an_old_verdict_old(monkeypatch):
     before = worker.content_hash([])
     monkeypatch.setattr(worker, "RULES", "other rules")
     assert worker.content_hash([]) != before
+
+
+def test_a_long_ai_limit_waits_longer_and_stops_the_run(database, fake_sheet, web, clever_ai):
+    clever_ai.answers["Judgment"] = llm.LLMUnavailable("limit", seconds=43_000)
+    fake_sheet.add("Acme", "acme.com")
+    fake_sheet.add("Bravo", "bravo.com")
+    run_sync("test")
+    assert worker.work_once()["more"] is False  # Bravo would only fail too.
+    minutes = "SELECT round(extract(epoch FROM wait_until - now()) / 60) FROM jobs ORDER BY id"
+    assert database.execute(minutes).fetchone()[0] == 120
