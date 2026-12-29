@@ -1,8 +1,8 @@
 # LH2 Data Scout
 
-**Type a company into a Google Sheet. The agent researches it and writes back a first call: should LH2 approach this company to license its data? Every claim links to an exact quote on a public page.**
+**Type a company into a Google Sheet. The agent researches it and writes back a first call: should LH2 approach this company to license its data? Every piece of evidence links to an exact quote on a public page.**
 
-It usually takes a few minutes. When the free AI limits are used up, the row says so and is finished on a later run. It does not replace a lawyer or a conversation. It tells a founder who is worth an email, whose own contracts already say no, and which one question to ask next.
+It usually takes a few minutes. When the free AI limits are used up, the row says so and is finished on a later run.
 
 [Live app](https://lh2-data-scout.vercel.app) · [All results as data](https://lh2-data-scout.vercel.app/api/companies) · [Runs](https://github.com/Arjuncodx/lh2-data-scout/actions/workflows/pipeline.yml)
 
@@ -10,24 +10,34 @@ It usually takes a few minutes. When the free AI limits are used up, the row say
 
 ## What "fit" means here
 
-LH2 licenses private, institutional data from companies to train AI models. So this agent does not score sales leads. It answers one question a founder has every morning: **is this company worth a first conversation about its data?** That is my reading of LH2's business, and everything below follows from it.
+The brief left "fit" open. I read LH2's site and chose this: LH2 needs companies that hold valuable private data and are able to license it for AI training. So the agent does not score sales leads. It asks whether a company is **worth a first conversation about its data**.
 
 | Verdict | Meaning |
 | --- | --- |
-| PURSUE | Valuable private data, and a verified route to license it. Worth a conversation now, not legally cleared |
+| PURSUE | Valuable private data, and public evidence of a route to license it |
 | EXPLORE | Valuable data, but the rights or another important question is open |
-| PASS | A verified blocker, for example a contract that says the customers own everything |
+| PASS | Evidence of a blocker, for example a contract that says the customers own the data in question |
 | INSUFFICIENT EVIDENCE | Public pages do not show enough. The agent says so and does not guess |
 
-The hard part is the second question of the five below. Stripe holds amazing data, and a simple chatbot says "pursue". Its contract says the merchants own that data, so the right answer is PASS.
+The hard question is not who *has* valuable data. It is who may *license* it. Stripe handles a huge number of payments, which looks like a perfect supplier. Its contracts keep that data for the merchants, so the agent answers PASS.
 
 | Question | Weight |
 | --- | --- |
 | Is there valuable private data? | 30 |
 | May the company license it to others? | 25 |
 | Is it hard to get elsewhere? | 15 |
-| Can it be shared safely and lawfully? | 15 |
+| Is there a lawful way to share it? | 15 |
 | Is there a reason to call now? | 15 |
+
+This is a tool for choosing whom to talk to. It is not legal advice: before LH2 uses any data, the rights must be confirmed with the company itself.
+
+## Does it judge well?
+
+Easy companies prove little, so I asked two other AI models for companies that could break this system, each with an expected verdict. Those answers were [saved in this repository](evaluation/expected.csv) **before** the agent saw any of the companies, together with the doubts about them. `python evaluation/compare.py https://lh2-data-scout.vercel.app` compares them with the live results.
+
+<!-- RESULTS -->
+
+This is agreement with a small set of difficult companies. It is not an accuracy, and the expected verdicts come from AI models, not from LH2.
 
 ## How it works
 
@@ -46,69 +56,62 @@ flowchart TB
     Rules -- written by row ID --> Sheet
 ```
 
-1. **Collect.** An AI reads the home page and chooses which pages can answer the five questions, in two rounds. It reads contracts, privacy policies, product pages, job boards, news, and for listed US companies the annual report. There is no list of keywords that decides.
-2. **Extract.** Contracts are read first and alone, so a decisive sentence is not lost. Every fact needs a word-for-word quote.
-3. **Check.** Code looks for each quote on the saved page. A changed number or a missing "not" is refused.
-4. **Judge.** A stronger model sees only checked facts, never the web page, so a page has very little room to give it orders.
-5. **Challenge.** A model from another company looks for quotes that do not prove their claim, and for sentences in the answer that no fact proves.
-6. **Rules.** Code blocks any verdict that the facts do not allow, and compares every amount in the final text with the quotes. The AI has the opinion, code has the veto.
+1. **Collect.** An AI reads the home page and chooses which pages can answer the five questions, in two rounds. It reads contracts, privacy policies, product pages, job boards, news, and for listed US companies the annual report.
+2. **Extract.** Contracts are read first, in their own step, so that long product pages do not push them aside. Every fact needs a word-for-word quote.
+3. **Check.** Code looks for each quote on the saved page. If a number or a "not" is different, the fact is refused.
+4. **Judge.** The judge gets the checked facts and not the web page. This leaves a page little room to give it orders.
+5. **Challenge.** A different model looks for quotes that do not support their claim, and for sentences in the answer that no fact supports.
+6. **Rules.** Code blocks a verdict that the facts do not allow, and compares every amount in the final text with the quotes. The AI has the opinion, code has the veto.
 
 ### Four decisions I would defend
 
-- **Rights are weighed per kind of data.** A company can own its lab data and only store its customers' files. One must never unlock the other. A specific contract also beats a general statement such as "we license data".
-- **PURSUE needs more than permission.** Many privacy policies say "we may use de-identified data for any purpose". That is common legal text and not a sign that the company would sell. PURSUE needs a sign that others can really get the data; without one the answer is EXPLORE.
-- **The number is proof, not probability.** For PURSUE and EXPLORE it says how much of the five questions public pages answer. For PASS it says how strong the blocker is. The Sheet writes which one it is.
-- **Waiting is better than guessing.** If every free AI model is at its limit, the company waits and loses no attempt. An early version fell back to keywords, and reported "no news" about a company that had plenty.
+- **Rights are weighed per kind of data.** A company can own its lab data and only store its customers' files. Owning the first says nothing about the second. A contract about specific data also beats a general statement such as "we license data".
+- **PURSUE needs more than permission.** Privacy policies often say "we may use de-identified data for any purpose". That alone does not show that anybody else can get the data, so the answer stays EXPLORE.
+- **The number measures evidence, not probability.** For PURSUE and EXPLORE it says how much of the five questions public pages answer. For PASS it says how strong the blocker is. The two cannot be compared, so the Sheet writes which one it is.
+- **Waiting is better than guessing.** If every AI model is at its limit, the company waits for a later run. If a source did not answer, the dossier says so, because "no news" and "nobody could look" are different things.
 
 ## When things go wrong
 
 | Problem | What happens |
 | --- | --- |
-| The website is dead or refuses bots | An honest status, other sources are still used, the next company is not affected |
-| An AI model is at its limit or down | The next model takes over; the judge never challenges itself; if all are at the limit, the job waits |
-| A request stops halfway | The job's lease ends and another run takes it, at most three times |
-| The same company twice, a sorted or copied row | One company, one job. Rows are found by a permanent ID, never by position |
+| The website is dead or refuses bots | The row says so, other sources are still used, and the queue goes on with the next company |
+| A news search or the SEC does not answer | It is listed as not checked. A PASS then carries a warning, because a data deal could have been missed |
+| An AI model is at its limit or down | The next model in the list takes over. The challenger is never the model that judged. If all are at the limit, the job waits |
+| A request stops halfway | Its claim on the job ends and a later run takes over, three attempts in total |
+| The same company twice, a sorted or copied row | One company, one job. Rows are found by a permanent ID, not by position |
 | Somebody types over a result | The database holds the real one and the next run restores it |
-| Google Sheets does not answer | The verdict is safe in the database and is written later |
-| A link leads to an internal address | One gate checks the real IP address of every connection, also inside the browser |
-| A page tells the AI what to answer | Hidden text is removed, pages are data, and only checked quotes reach the judge |
+| Google Sheets does not answer | The verdict is already in the database and is written later |
+| A link leads to an internal address | The app checks the real IP address of every connection, also inside the browser, and refuses private ones |
+| A page tells the AI what to answer | Hidden text is removed, and only checked quotes reach the judge. This lowers the risk but cannot remove it |
 
-## Does it judge well?
+## Honest limits
 
-I did not want to choose easy companies, so I asked two other AI models for companies that would break this system, with the verdict an expert would give. Their answers were [saved in this repository](evaluation/expected.csv) **before** the first run. `python evaluation/compare.py https://lh2-data-scout.vercel.app` compares them with the live results.
+- It reads public pages. A private contract can say the opposite, which is why each verdict ends with a question to ask.
+- Small companies with a tiny website often end as EXPLORE or INSUFFICIENT EVIDENCE. For them a call is better than a crawler.
+- The weights, and the rule that a verdict needs at least 35% evidence, are my starting values. They are not learned from real LH2 decisions.
+- Several rules came from mistakes I saw on Stripe, Linear, Tempus and Duolingo, so those four look better than an unknown company would.
+- The preferred judge allows about 20 answers a day for free. After that another model judges, and the dossier names it.
+- Some sites refuse bots. The agent respects that and `robots.txt`, and says so.
+- The dossiers and the API are public, because this is a demo. A real list of prospects would need a login.
 
-<!-- RESULTS -->
-
-Twelve companies are a sanity check, not a measurement of accuracy. The labels come from AI models and were not made by LH2.
+**What if somebody adds 500 companies tomorrow?** The queue takes them, and the AI limits break first. One company needs about 5 to 9 AI answers, so the free plan finishes a few dozen companies a day. With a paid key, the next limit is Vercel's free computing time of 4 hours a month, because each company opens a real browser. The queue already allows several workers at once.
 
 ## Tools, and why
 
 | Part | Choice | Reason |
 | --- | --- | --- |
-| App | Python, FastAPI, Pydantic | One language, and badly formed AI answers are refused |
-| Browser | Playwright with Chromium | Many contracts only appear when scripts run |
-| Queue and memory | Neon Postgres | `SKIP LOCKED` is a safe queue, so no Redis is needed |
-| Hosting | Vercel, one Docker image | Runs a real browser on the free plan |
-| AI | Gemini reads and judges, Groq challenges | Two families make different mistakes, and one limit does not stop everything |
-| Sheet access | Signed Apps Script | Opens one Sheet only. Nobody who edits the Sheet can see the key |
-| Schedule | GitHub Actions with OIDC | GitHub proves who it is, so there is no password to steal |
-
-## Honest limits
-
-- It reads public pages. A private contract can say the opposite, which is why each verdict ends with a question to ask.
-- Everything runs on free plans. The best judge allows about 20 answers a day; after that, weaker models judge, and the dossier names the model that did.
-- The weights and the 35% threshold are my starting values. They are not learned from real LH2 decisions.
-- Some sites refuse bots. The agent respects that and `robots.txt`, and says so.
-- The dossiers and the API are public, because this is a demo. A real list of prospects would need a login.
-
-## What if somebody adds 500 companies tomorrow?
-
-The queue takes them, and no result is lost. The AI limits break first: one company needs about 5 to 9 AI answers, so the free plan finishes a few dozen companies a day. A paid key removes that limit. Next is Vercel's free computing time of 4 hours a month, because each company opens a real browser. The same Docker image can run on more machines at once without a code change, because each worker takes its own job from Postgres.
+| App | Python, FastAPI, Pydantic | Pydantic refuses AI answers in the wrong form |
+| Browser | Playwright with Chromium | Some contracts only appear when scripts run |
+| Queue and results | Neon Postgres | `SKIP LOCKED` lets workers take different jobs, so no Redis is needed |
+| Hosting | Vercel, one Docker image | Runs the app and a real browser on the free plan |
+| AI | Gemini reads and judges, Groq challenges | One provider's limit does not stop everything, and a model does not check its own work |
+| Sheet access | Signed Apps Script | It can open this one Sheet only. The key is not in the Sheet or its script |
+| Schedule | GitHub Actions with OIDC | A short-lived identity from GitHub, so no password is stored there |
 
 ## What I would build next
 
-1. Let LH2's team mark a verdict as right or wrong in the Sheet, and tune the weights on those answers.
-2. A paid model limit, so that the best judge handles every company.
+1. Let LH2's team mark verdicts as right or wrong in the Sheet, and test every change of the rules on companies that were not used to make them.
+2. Paid AI limits, so that the best judge handles every company.
 3. A weekly message with only the companies whose verdict changed, and why.
 
 ## Run it yourself
@@ -125,7 +128,7 @@ Then open http://localhost:8000.
 
 For the Sheet, create a standalone project on [script.google.com](https://script.google.com), paste [Code.gs](apps_script/Code.gs) and [appsscript.json](apps_script/appsscript.json), set the script properties `SPREADSHEET_ID` and `SHEET_SCRIPT_SECRET`, deploy it as a web app, and run `setup` once.
 
-Tests use saved AI answers, so they cost nothing. They need Python 3.12 and Node:
+The tests use saved AI answers and make no live AI calls. They need Python 3.12 and Node:
 
 ```bash
 pip install -r requirements-dev.txt
@@ -141,4 +144,4 @@ node --test tests/apps_script.test.js
 | `GET /api/companies/{id}` | One verdict with all facts, quotes and sources |
 | `GET /api/runs` | Every run, what started it and how it went |
 
-[PLAN.md](PLAN.md) is the design from before the first line of code, with a list of what changed and why. I built this with Claude Code, and used ChatGPT and Gemini as critical reviewers of the code.
+[PLAN.md](PLAN.md) is the design from before the first line of code, with a list of what changed and why. I built this with Claude Code, and used ChatGPT and Gemini to review the design and the code.
