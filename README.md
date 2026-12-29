@@ -32,24 +32,18 @@ The hard part is the second question of the five below. Stripe holds amazing dat
 ## How it works
 
 ```mermaid
-flowchart LR
-    Sheet[(Google Sheet)] -- "a person edits a row" --> Script[Apps Script]
-    Script -- signed call --> Sync
-    Cron[GitHub Actions, every 30 min] -- short-lived token --> Sync
-    subgraph App [One container on Vercel]
-        Sync[Sync: IDs, queue] --> Worker
-        Worker[Worker: one company at a time] --> Collect
-        Collect[Collect: an AI plans what to read] --> Extract
-        Extract[Extract: facts with quotes] --> Check
-        Check{{Code: is the quote on the page?}} --> Judge
-        Judge[Judge: verdict from facts only] --> Challenge
-        Challenge[Second AI attacks it] --> Rules
-        Rules{{Code: do the facts allow this verdict?}}
-    end
-    Sync <--> DB[(Neon Postgres: queue, pages, facts, verdicts)]
-    Rules --> DB
-    DB --> Pages[Dossier pages and API]
-    DB -- signed write by row ID --> Sheet
+flowchart TB
+    Person([A person edits a row]) --> Sheet[(Google Sheet)]
+    Clock([GitHub Actions, every 30 minutes]) --> Queue
+    Sheet -- signed call --> Queue[Queue in Postgres]
+    Queue --> Collect[1. Collect: an AI plans what to read]
+    Collect --> Extract[2. Extract: facts with quotes]
+    Extract --> Check{{3. Code: is the quote on the page?}}
+    Check --> Judge[4. Judge: a verdict from checked facts only]
+    Judge <--> Challenge[5. A second AI attacks it]
+    Judge --> Rules{{6. Code: do the facts allow this verdict?}}
+    Rules --> Page[Dossier page and API]
+    Rules -- written by row ID --> Sheet
 ```
 
 1. **Collect.** An AI reads the home page and chooses which pages can answer the five questions, in two rounds. It reads contracts, privacy policies, product pages, job boards, news, and for listed US companies the annual report. There is no list of keywords that decides.
