@@ -95,7 +95,7 @@ def history_row(run: dict) -> list[str]:
         clock(run["started_at"]),
         clock(finished) if finished else "still working",
         *(str(run[name]) for name in ("sheet_rows", "queued", "done", "failed")),
-        run["problem"],
+        run["problem"] or (f"{run['put_back']} put back in the queue" if run["put_back"] else ""),
     ]
 
 

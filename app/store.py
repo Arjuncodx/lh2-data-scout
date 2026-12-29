@@ -462,7 +462,8 @@ def read_runs(conn: psycopg.Connection, limit: int = 50) -> list[dict]:
             "SELECT runs.id, started_by, runs.started_at, sheet_rows, queued, runs.problem, "
             "count(jobs.id) FILTER (WHERE status = 'done') AS done, "
             "count(jobs.id) FILTER (WHERE status = 'failed') AS failed, "
-            "count(jobs.id) FILTER (WHERE status IN ('queued', 'running')) AS unfinished, "
+            "count(jobs.id) FILTER (WHERE status = 'running') AS unfinished, "
+            "count(jobs.id) FILTER (WHERE status = 'queued') AS put_back, "
             "greatest(runs.finished_at, max(jobs.finished_at)) AS finished_at "
             "FROM runs LEFT JOIN jobs ON jobs.run_id = runs.id "
             "GROUP BY runs.id ORDER BY runs.id DESC LIMIT %s",

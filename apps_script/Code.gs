@@ -57,6 +57,10 @@ function doPost(event) {
 function setup() {
   const { sheet, column } = openTable_();
   makeReadable_(sheet, column);
+  const history = openHistory_();
+  history.setColumnWidths(1, HISTORY_HEADERS.length, 100).setColumnWidths(2, 3, 190);
+  history.setColumnWidth(HISTORY_HEADERS.length, 260);
+  history.getRange(1, 1, 1, HISTORY_HEADERS.length).setBackground('#1d2b28').setFontColor('#ffffff');
   ScriptApp.getProjectTriggers().forEach((trigger) => ScriptApp.deleteTrigger(trigger));
   ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(property_('SPREADSHEET_ID')).onEdit().create();
   console.log('Ready: ' + sheet.getName());
@@ -221,7 +225,7 @@ function writeRows_(table, updates) {
 }
 
 /** One line per run. A run that is still working gets its line updated later. */
-function writeHistory_(runs) {
+function openHistory_() {
   const book = SpreadsheetApp.openById(property_('SPREADSHEET_ID'));
   let sheet = book.getSheetByName(HISTORY_NAME);
   if (!sheet) {
@@ -231,6 +235,11 @@ function writeHistory_(runs) {
       .setValues([HISTORY_HEADERS]).setFontWeight('bold');
     sheet.setFrozenRows(1);
   }
+  return sheet;
+}
+
+function writeHistory_(runs) {
+  const sheet = openHistory_();
   const known = sheet.getRange(1, 1, sheet.getLastRow(), 1).getDisplayValues().map((r) => r[0]);
   runs.forEach((run) => {
     let index = known.indexOf(run[0]);

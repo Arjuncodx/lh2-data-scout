@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app import sheet, store
 from app.main import app
-from app.sync import run_sync
+from app.sync import run_sync, show_history
 
 
 def summary(result):
@@ -102,6 +102,15 @@ def test_every_run_is_recorded(database, fake_sheet):
     assert fake_sheet.history["1"][:2] == ["1", "schedule"]
     assert (run["started_by"], run["sheet_rows"], run["queued"]) == ("schedule", 1, 1)
     assert (run["done"], run["failed"], run["unfinished"]) == (1, 0, 0)
+
+
+def test_a_run_that_stopped_at_the_ai_limit_is_not_still_working(database, fake_sheet):
+    fake_sheet.add("Acme", "acme.com")
+    run_sync("schedule")
+    store.put_back(database, store.claim_job(database), "AI limit", minutes=20, attempts=0)
+    show_history(database)
+    line = fake_sheet.history["1"]
+    assert "UTC" in line[3] and line[-1] == "1 put back in the queue"
 
 
 def test_a_corrected_website_replaces_the_old_job(database, fake_sheet):
