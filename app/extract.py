@@ -68,13 +68,14 @@ such as orders, invoices and mailing lists; or it cannot read the data, because 
 the key (then never file the same records as "for"); or its data is copied from public sources. Being a "processor" is about rights, not data.
 - rights: may the company license the data TO OTHERS, such as LH2?
   Strong for: it already licenses or sells data, or its contract clearly allows it to license \
-de-identified data to third parties. Moderate for: it creates and owns valuable data in its own operations \
-(clinics, labs, sensors, staff; not customer uploads), or its contract allows commercial use of \
-de-identified data without limiting it to its own services. Weak for: unclear wording that only \
+de-identified data to third parties. Moderate for: the quote says that the company owns data from \
+its own operations, or its contract allows it to give de-identified records to others for commercial \
+use. Weak for: it may use de-identified records "for any purpose", or unclear wording that only \
 hints at this.
-  Strong against: customers own the data AND the company may use it only to provide the service, or \
-the contract forbids selling, sharing or AI training, or the company is only a data processor. \
-Moderate against: customers own their data, with no word about other uses.
+  Strong against is any one of these, about the product's or the customers' data: the company may use \
+it only to provide or improve its own service; the contract forbids the company to sell it, share it \
+or train AI with it; the company is only a data processor. Moderate against: customers own their \
+data, with no word about other uses.
   A right to use data only inside the company, for its own service, research or AI models, is NOT a \
 right to license it to others: never file that as "for".
   Extract both sides when a contract has both.
@@ -83,14 +84,14 @@ program, does not limit what the company itself may license: it is not "against"
 ("do not sell my personal information") and a hospital's routine privacy notice are not "against" \
 either. Sharing data with researchers is at most weak "for": it is not a commercial licence.
   Nearly every privacy notice says the company may share "aggregated or anonymised" information. \
-That is about statistics, not records that could train a model: file it as service_telemetry, weak. \
-A right to license de-identified records is different, and counts.
-  A rule about one named product or test ("test answers may not train other models") is weak if the \
-company has other data that is more valuable, and the claim must name that product.
+That is about statistics, not records that could train a model: leave it out. A right to license \
+or sell de-identified records is different, and counts.
+  A rule about one named product or test ("test answers may not train other models") says nothing \
+about the other data: name that product in the claim and file it as weak, unless the company has only \
+that product.
   Being a "data controller" is not ownership. Security certificates, a bankruptcy or a large \
-database are never proof of rights. Encryption, security and "we keep your data safe" say nothing about rights, \
-for or against. A normal privacy notice that is silent about de-identified data \
-is no evidence at all.
+database are never proof of rights. Encryption and "we keep your data safe" say nothing about \
+rights, for or against.
 - scarcity. For: unique collection, exclusive access, long history, regulated or specialist \
 sources. Many customers or a well-known product is not scarcity. Strong against: anyone \
 can download the data for free, or it is copied from public sources. Moderate against: many others \
@@ -102,8 +103,8 @@ regulated field, or a general risk warning in an annual report, is not evidence 
 certificate alone is weak. Encrypted or pseudonymised is not anonymous.
 - timing: a reason to approach now. For: dated events such as layoffs, a shutdown, a sale, new \
 funding, a new data product, hiring for data partnerships, or a data licensing business that is \
-running today. Slogans and plans about AI are not timing. Against: an exclusive data deal, or a \
-public promise not to share data.
+running today. Slogans and plans about AI are not timing. Against: an exclusive data deal. A \
+promise not to sell or share data belongs under rights.
 - environment: could its software become a training environment for AI agents? For: complex \
 multi-step software with an API, a sandbox or public code. Against: no software of its own.
 
@@ -118,7 +119,8 @@ sensors, paid staff, research or archives. Not transactions it handles for busin
 Readings from vehicles, machines, robots or medical devices are not this.
 - website_visitors: cookies, newsletter sign-ups and visitors of the marketing website.
 - whole_company: not about one kind of data.
-ORIGIN: how the data comes to the company.
+ORIGIN: how the data comes to the company. own_operations: its own staff, labs or devices made it. \
+customer_uploads: customers or users put it in. public_web: copied from public websites or registers.
 
 Return at most {MAX_FACTS_PER_CALL} facts, the most decisive first. Look as hard for facts against \
 as for facts in favour. Marketing slogans without detail are weak. Return no facts rather than \
