@@ -129,7 +129,7 @@ async def test_a_good_quote_stays_when_only_its_claim_goes_too_far(saved_ai):
 
 
 async def test_the_judge_never_challenges_itself(saved_ai, monkeypatch):
-    monkeypatch.setenv("JUDGE_MODEL", llm.CHALLENGER)
+    monkeypatch.setenv("JUDGE_MODEL", llm.CHALLENGERS[0])
     saved_ai.answers |= {"Judgment": answer(PURSUE, [1, 2], [2]), "Doubts": {"doubts": []}}
     report = await judge.judge("Acme", "", GOOD_FACTS, TODAY)
     assert report.models["judge"] != report.models["challenger"]

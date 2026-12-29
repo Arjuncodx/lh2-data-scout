@@ -7,11 +7,19 @@ import os
 import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-FAST = "gemini-3.5-flash-lite"
-READERS = [FAST, "gemini-3.1-flash-lite"]  # For planning and extraction; the second is a backup.
-CHALLENGER = "openai/gpt-oss-120b"
-LONGEST_WAIT = 20  # A limit that lasts longer than this means: use the next model instead.
-ONE_MINUTE = 65  # If every model is at its limit, a limit per minute is still worth waiting for.
+# Every model has a free daily limit of its own: about 500 calls for a reader, 20 for a judge.
+READERS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+JUDGES = [
+    "gemini-3.8-flash",
+    "gemini-3.7-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
+    "gemini-3-flash-preview",
+]
+CHALLENGERS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
+ROUNDS = 3
+ONE_MINUTE = 65  # A limit that lasts longer than this means: use another model instead.
+ONE_DAY = 86_400
 TIMEOUT_SECONDS = 60
 
 
@@ -32,53 +40,57 @@ class Limited(Exception):
 
 
 def judge_models() -> list[str]:
-    # Development sets JUDGE_MODEL to the fast model, to save the small daily limit.
-    return list(
-        dict.fromkeys([os.environ.get("JUDGE_MODEL") or "gemini-3.8-flash", CHALLENGER, FAST])
-    )
+    # Development sets JUDGE_MODEL to the fast model, to save the small daily limits.
+    if chosen := os.environ.get("JUDGE_MODEL"):
+        return [chosen, *READERS]
+    return [*JUDGES, CHALLENGERS[0], *READERS]
+
+
+def challengers_for(judge: str) -> list[str]:
+    """Models of another company first, because they make other mistakes."""
+    others = [*CHALLENGERS, *READERS]
+    return sorted((m for m in others if m != judge), key=lambda m: ("/" in m) == ("/" in judge))
 
 
 async def ask[T: Answer](
     models: list[str], system: str, prompt: str, shape: type[T], think: bool = False
 ) -> tuple[T, str]:
-    """Returns the answer and the name of the model that gave it."""
-    problems: list[str] = []
-    waits: dict[str, float] = {}
+    """Returns the answer and the name of the model that gave it.
+
+    A busy model is left at once for the next one. If all of them fail, those that are only busy
+    for a moment are asked again.
+    """
+    problems = []
+    models = list(dict.fromkeys(models))
     async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
-        answer = await try_all(client, models, system, prompt, shape, think, problems, waits)
-        if answer is None and waits and min(waits.values()) <= ONE_MINUTE:
-            # Only a limit per minute is in the way, so waiting is cheaper than starting again.
-            model = min(waits, key=waits.get)
-            await asyncio.sleep(waits[model])
-            answer = await try_all(client, [model], system, prompt, shape, think, problems, {})
-    if answer is None:
-        raise LLMUnavailable("; ".join(problems))
-    return answer
-
-
-async def try_all(client, models, system, prompt, shape, think, problems, waits):
-    for model in models:
-        call = call_groq if "/" in model else call_gemini
-        for _ in range(2):
-            wait = 2.0
-            try:
-                return shape.model_validate_json(
-                    await call(client, model, system, prompt, shape, think)
-                ), model
-            except Limited as limit:
-                problems.append(f"{model}: limit reached")
-                waits[model] = limit.seconds
-                if limit.seconds > LONGEST_WAIT:
-                    break
-                wait = limit.seconds
-            except httpx.TimeoutException:
-                problems.append(f"{model}: no answer in {TIMEOUT_SECONDS} seconds")
-                break  # Waiting twice would eat the time of the other models.
-            except (httpx.HTTPError, ValidationError, LookupError, ValueError) as error:
-                status = getattr(getattr(error, "response", None), "status_code", "")
-                problems.append(f"{model}: {type(error).__name__} {status}".strip())
-            await asyncio.sleep(wait)
-    return None
+        for round_number in range(ROUNDS):
+            busy: dict[str, float] = {}
+            for model in models:
+                call = call_groq if "/" in model else call_gemini
+                for _ in range(2):
+                    try:
+                        text = await call(client, model, system, prompt, shape, think)
+                        return shape.model_validate_json(text), model
+                    except Limited as limit:
+                        problems.append(f"{model}: limit reached")
+                        busy[model] = limit.seconds
+                        break
+                    except httpx.TimeoutException:
+                        problems.append(f"{model}: no answer in {TIMEOUT_SECONDS} seconds")
+                        break  # Waiting twice would eat the time of the other models.
+                    except httpx.HTTPStatusError as error:
+                        problems.append(f"{model}: HTTP {error.response.status_code}")
+                        if error.response.status_code >= 500:
+                            busy[model] = 12.0 * (round_number + 1)
+                        break
+                    except (httpx.HTTPError, ValidationError, LookupError, ValueError) as error:
+                        problems.append(f"{model}: {type(error).__name__}")
+                        await asyncio.sleep(1)
+            models = [model for model in models if busy.get(model, ONE_DAY) <= ONE_MINUTE]
+            if not models or round_number == ROUNDS - 1:
+                break
+            await asyncio.sleep(min(busy[model] for model in models))
+    raise LLMUnavailable("; ".join(problems))
 
 
 async def call_gemini(client, model, system, prompt, shape, think) -> str:

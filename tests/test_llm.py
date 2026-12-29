@@ -100,3 +100,18 @@ async def test_if_only_a_limit_per_minute_is_left_it_waits_once_more(models):
     script |= {"gemini-x": [llm.Limited(45), GOOD], "gemini-y": [llm.Limited(40_000)]}
     assert (await llm.ask(["gemini-x", "gemini-y"], "", "", Shape))[1] == "gemini-x"
     assert called == ["gemini-x", "gemini-y", "gemini-x"]
+
+
+async def test_an_overloaded_model_is_asked_again_after_the_others(models):
+    script, called = models
+    overloaded = httpx.HTTPStatusError("", request=None, response=httpx.Response(503))
+    script |= {"gemini-x": [overloaded, overloaded, GOOD], "gemini-y": [llm.Limited(40_000)]}
+    assert (await llm.ask(["gemini-x", "gemini-y"], "", "", Shape))[1] == "gemini-x"
+    assert called == ["gemini-x", "gemini-y", "gemini-x", "gemini-x"]
+
+
+def test_the_challenger_comes_from_another_company_first(monkeypatch):
+    monkeypatch.delenv("JUDGE_MODEL", raising=False)
+    assert "/" in llm.challengers_for("gemini-3.8-flash")[0]
+    others = llm.challengers_for("openai/gpt-oss-120b")
+    assert "/" not in others[0] and "openai/gpt-oss-120b" not in others

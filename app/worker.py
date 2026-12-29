@@ -49,7 +49,8 @@ def research(job: store.Job, seconds: float) -> str:
         log.warning("job %s: no AI available: %s", job.id, error)
         with store.connect() as conn:
             # Not the company's fault, so this does not count as an attempt.
-            store.put_back(conn, job, "AI limit reached", AI_LIMIT_MINUTES, job.attempts - 1)
+            problem = f"AI limit reached ({error})"[:500]
+            store.put_back(conn, job, problem, AI_LIMIT_MINUTES, job.attempts - 1)
         return "waiting"
     except Exception as error:
         # One broken company must never stop the others.

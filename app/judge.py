@@ -162,7 +162,7 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
     reworded: dict[int, str] = {}
     if judgment.verdict != UNSURE:
         # A wrong PASS hides a good company, so it is challenged like the others.
-        others = [other for other in (llm.CHALLENGER, *llm.READERS) if other != model]
+        others = llm.challengers_for(model)
         doubts, models["challenger"] = await challenge(others, judgment, facts)
         struck = {doubt.fact: doubt.problem for doubt in doubts if doubt.action == "strike"}
         reworded = reword(facts, doubts)
@@ -170,7 +170,9 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
         facts = [fact for fact in facts if fact.number not in struck]
         asset, weighed = weigh_best_asset(facts, today)
         if facts:
-            judgment, models["judge"] = await decide(about, facts, weighed, [model, *llm.READERS])
+            judgment, models["judge"] = await decide(
+                about, facts, weighed, [model, *llm.judge_models()]
+            )
         else:
             judgment = None
     verdict, score, corrected = UNSURE, 0.0, ""
@@ -187,7 +189,7 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
             )
             with contextlib.suppress(llm.LLMUnavailable):
                 judgment, models["judge"] = await decide(
-                    about, facts, weighed, [model, *llm.READERS], settled
+                    about, facts, weighed, [model, *llm.judge_models()], settled
                 )
         keep_cited(judgment, {fact.number for fact in facts})
     return Report(
