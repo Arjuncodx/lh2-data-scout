@@ -74,6 +74,10 @@ def test_a_left_out_not_is_never_repaired():
         ("It has 2B exercises and 500+ million users", "two billion exercises, 500M users", []),
         ("It holds 3 billion records", "3 million records", ["3 billion"]),
         ("40% of 9,000 clinics", "in 9,000 clinics", ["40"]),
+        ("A 450,000-person firm, 10–20 million rows", "450,000 people and 10-20 million", []),
+        ("A 450,000-person firm", "no number here", ["450,000"]),
+        ("COVID-19 scans", "no number here", []),
+        ("$1.3bn, 100k+ users and FY2025", "1.3 billion and 100,000", []),
         ("Its 10-K of 2025 names two contracts and 24/7 support", "no number here", []),
     ],
 )

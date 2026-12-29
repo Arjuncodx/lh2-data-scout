@@ -28,7 +28,7 @@ UNITS = {
     **dict.fromkeys(("tn", "trillion"), 1e12),
 }
 AMOUNT = re.compile(
-    rf"(?<![\w.,/-])(\d+(?:[.,]\d+)*)(?:\+?\s?({'|'.join(UNITS)})\b)?(?![\w/]|-[a-z])",
+    rf"(?<![\w.,/-])(\d+(?:[.,]\d+)*)(?!-)(?:\+?\s?({'|'.join(UNITS)})\b)?(?![\w/]|[.,]\d)",
     re.IGNORECASE,
 )
 WORDS = {
@@ -129,6 +129,8 @@ def amounts(text: str) -> list[tuple[str, float]]:
     text = re.sub(
         rf"\b({'|'.join(WORDS)})\b", lambda m: WORDS[m[0].lower()], text, flags=re.IGNORECASE
     )
+    # "450,000-person" and "10-20 million" contain amounts. "10-K" is the name of an annual report.
+    text = re.sub(r"(?<=\d)-(?!k\b)", " ", text.translate(SAME), flags=re.IGNORECASE)
     found = []
     for match in AMOUNT.finditer(text):
         digits, unit = match[1].replace(",", ""), (match[2] or "").lower()
