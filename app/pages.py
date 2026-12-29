@@ -156,8 +156,11 @@ class SiteReader:
 
     def _remember(self, signal: Signal) -> None:
         self._opened.add(page_key(signal.url))
-        if all(page_key(signal.url) != page_key(known.url) for known in self.signals):
-            self.signals.append(signal)
+        for known in self.signals:
+            # The same text at a second address is not a second source.
+            if page_key(signal.url) == page_key(known.url) or signal.text == known.text != "":
+                return
+        self.signals.append(signal)
 
     async def _read_pdf(self, kind: str, url: str) -> Signal:
         if problem := await self._forbidden(url):

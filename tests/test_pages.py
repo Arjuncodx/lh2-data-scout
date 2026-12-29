@@ -116,6 +116,15 @@ async def test_a_dead_website_gives_honest_signals_and_no_crash(test_site, monke
     }
 
 
+async def test_the_same_text_at_a_second_address_is_not_a_second_source(test_site, reader):
+    for page in ("about", "data-licensing"):
+        test_site[f"acme.test/{page}"] = (200, {}, f"<title>Acme</title>{LONG}")
+    await reader.read_all(
+        [("website", f"http://acme.test/{p}") for p in ("about", "data-licensing")]
+    )
+    assert len(reader.signals) == 1
+
+
 async def test_a_guessed_page_counts_only_if_it_exists(test_site, reader):
     test_site["acme.test/data-licensing"] = (200, {}, f"<title>Data</title>{LONG}")
     guesses = [("website", f"http://acme.test/{page}") for page in ("data-licensing", "nothing")]
