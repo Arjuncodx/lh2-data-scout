@@ -17,6 +17,19 @@ MAX_CALL_TEXT = 260_000
 MAX_FACTS_PER_CALL = 16
 EXACT_ONLY = {"rights", "compliance"}
 CORE_ASSETS = {"customer_content", "derived_data", "own_operations"}
+# The AI says what kind of rule a sentence is. What the rule is worth is decided here, so that one
+# contract sentence always counts the same.
+RIGHTS_RULES = {
+    "licenses_data_now": ("for", "strong"),
+    "may_license_records": ("for", "strong"),
+    "owns_its_own_data": ("for", "moderate"),
+    "may_use_for_any_purpose": ("for", "weak"),
+    "only_for_its_own_service": ("against", "strong"),
+    "may_not_sell_or_share": ("against", "strong"),
+    "customers_own_it": ("against", "moderate"),
+    "only_one_named_product": ("against", "weak"),
+}
+NO_RULE_FOR_THE_COMPANY = "limits_users_or_buyers"
 
 
 class FoundFact(llm.Answer):
@@ -27,6 +40,21 @@ class FoundFact(llm.Answer):
         "document. Start or end in the middle of a sentence if it is long, never leave words out"
     )
     question: Literal["data", "rights", "scarcity", "compliance", "timing", "environment"]
+    rights_rule: (
+        Literal[
+            "limits_users_or_buyers",
+            "only_one_named_product",
+            "licenses_data_now",
+            "may_license_records",
+            "owns_its_own_data",
+            "may_use_for_any_purpose",
+            "only_for_its_own_service",
+            "may_not_sell_or_share",
+            "customers_own_it",
+            "other",
+        ]
+        | None
+    ) = Field(description="Only for the question rights, else null")
     direction: Literal["for", "against"]
     strength: Literal["weak", "moderate", "strong"]
     asset: Literal[
@@ -67,28 +95,28 @@ Against: it is a shop, agency, consultancy, local service or thin tool with only
 such as orders, invoices and mailing lists; or it cannot read the data, because only the user has \
 the key (then never file the same records as "for"); or its data is copied from public sources. Being a "processor" is about rights, not data.
 - rights: may the company license the data TO OTHERS, such as LH2?
-  Strong for: it already licenses or sells data, or its contract clearly allows it to license \
-de-identified data to third parties. Moderate for: the quote says that the company owns data from \
-its own operations, or its contract allows it to give de-identified records to others for commercial \
-use. Weak for: it may use de-identified records "for any purpose", or unclear wording that only \
-hints at this.
-  Strong against is any one of these, about the product's or the customers' data: the company may use \
-it only to provide or improve its own service; the contract forbids the company to sell it, share it \
-or train AI with it; the company is only a data processor. Moderate against: customers own their \
-data, with no word about other uses.
-  A right to use data only inside the company, for its own service, research or AI models, is NOT a \
-right to license it to others: never file that as "for".
-  Extract both sides when a contract has both.
-  A rule for users or buyers ("you may not resell our images"), or for one free, trial or academic \
-program, does not limit what the company itself may license: it is not "against". Consumer rights \
-("do not sell my personal information") and a hospital's routine privacy notice are not "against" \
-either. Sharing data with researchers is at most weak "for": it is not a commercial licence.
-  Nearly every privacy notice says the company may share "aggregated or anonymised" information. \
-That is about statistics, not records that could train a model: leave it out. A right to license \
-or sell de-identified records is different, and counts.
-  A rule about one named product or test ("test answers may not train other models") says nothing \
-about the other data: name that product in the claim and file it as weak, unless the company has only \
-that product.
+  Choose the first rights_rule in this list that fits the sentence:
+  limits_users_or_buyers: it tells a user, buyer, customer or licensee what THEY may not do with what \
+they get ("Licensee may not resell the data or train models with it").
+  only_one_named_product: it forbids something for one named product, test or program only ("test \
+answers may not train other models"). Name that product in the claim.
+  licenses_data_now: the company already licenses or sells data to others.
+  may_license_records: the contract lets the company license, sell or commercially share records, \
+usually de-identified ones, with others.
+  owns_its_own_data: the quote says that the company owns data from its own operations.
+  may_use_for_any_purpose: the company may use de-identified records for any purpose, and the quote \
+does not say that others can get them.
+  only_for_its_own_service: the company may use the data only to provide or improve its own service, \
+or it is only a data processor.
+  may_not_sell_or_share: the company itself may not, or promises not to, sell or share the data or let \
+others train AI with it.
+  customers_own_it: the quote only says that customers own or keep the rights to their data.
+  other: anything else. Sharing data with researchers is weak "for".
+  Extract both sides when a contract has both. A right to use data only inside the company, for its \
+own research or AI models, is not a right to license it to others: leave it out.
+  Leave out what nearly every privacy notice says: sharing "aggregated or anonymised" information, \
+consumer rights such as "do not sell my personal information", and a hospital's routine notice. \
+A right to license or sell de-identified records is different, and counts.
   Being a "data controller" is not ownership. Security certificates, a bankruptcy or a large \
 database are never proof of rights. Encryption and "we keep your data safe" say nothing about \
 rights, for or against.
@@ -111,10 +139,9 @@ multi-step software with an API, a sandbox or public code. Against: no software 
 ASSET: which data the quote is about.
 - customer_content: records, documents, code, messages, payments or transactions that customers, \
 merchants or users put into or run through the product.
-- derived_data: de-identified or aggregated data made from customer_content. De-identified data \
-made from the company's own labs, clinics, sensors or operations is own_operations.
+- derived_data: de-identified or aggregated data made from customer_content, and only from that.
 - own_operations: data the company creates in its own business: its own clinics, labs, vehicles, \
-sensors, paid staff, research or archives. Not transactions it handles for business customers.
+sensors, paid staff, research or archives, also after it was de-identified. Not transactions it handles for business customers.
 - service_telemetry: usage, performance and log statistics about its own software. Low value. \
 Readings from vehicles, machines, robots or medical devices are not this.
 - website_visitors: cookies, newsletter sign-ups and visitors of the marketing website.
@@ -257,6 +284,8 @@ def check_facts(found: list[tuple[FoundFact, list[Signal]]]) -> Checked:
             checked.dropped.append((fact, "the quote is not on the saved page"))
         elif fact.asset == "website_visitors" and fact.question in ("data", "rights", "scarcity"):
             checked.dropped.append((fact, "it is about website visitors, not the company's data"))
+        elif fact.question == "rights" and fact.rights_rule == NO_RULE_FOR_THE_COMPANY:
+            checked.dropped.append((fact, "it limits users or buyers, not the company"))
         elif (key := (fact.question, fact.direction, fact.asset, quote.lower())) in seen:
             checked.dropped.append((fact, "the same quote was already used"))
         else:
@@ -266,12 +295,16 @@ def check_facts(found: list[tuple[FoundFact, list[Signal]]]) -> Checked:
 
 
 def make_fact(number: int, found: FoundFact, signal: Signal, quote: str) -> Fact:
+    direction, strength = found.direction, found.strength
+    if found.question == "rights" and found.rights_rule in RIGHTS_RULES:
+        direction, strength = RIGHTS_RULES[found.rights_rule]
     anyone_can_collect = found.origin == "public_web" and found.question in ("data", "scarcity")
-    strength = "weak" if anyone_can_collect and found.direction == "for" else found.strength
+    if anyone_can_collect and direction == "for":
+        strength = "weak"
     return Fact(
         number=number,
         question=found.question,
-        direction=found.direction,
+        direction=direction,
         strength=strength,
         quote=quote,
         claim=found.claim,

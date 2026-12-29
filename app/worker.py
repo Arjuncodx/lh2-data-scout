@@ -13,7 +13,7 @@ from app import collect, extract, judge, llm, lookup, report, score, sheet, stor
 from app.evidence import Signal
 
 BUDGET_SECONDS = 240  # Vercel stops a request after 300 seconds; the rest is for the Sheet.
-RULES = f"{extract.SYSTEM}{judge.SYSTEM}{judge.CHALLENGE}{score.WEIGHTS}{score.SOURCE}"
+RULES = f"{extract.SYSTEM}{extract.RIGHTS_RULES}{judge.SYSTEM}{judge.CHALLENGE}{score.WEIGHTS}{score.SOURCE}"
 AI_WAIT_MINUTES = (20, 120)  # Free limits often come back earlier than the service says.
 log = logging.getLogger(__name__)
 one_at_a_time = threading.Lock()  # Two browsers do not fit in the memory of one container.

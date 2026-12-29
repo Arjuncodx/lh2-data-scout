@@ -57,7 +57,7 @@ flowchart TB
 ```
 
 1. **Collect.** An AI reads the home page and chooses which pages can answer the five questions, in two rounds. It reads contracts, privacy policies, product pages, job boards, news, and for listed US companies the annual report.
-2. **Extract.** Contracts are read first, in their own step, so that long product pages do not push them aside. Every fact needs a word-for-word quote.
+2. **Extract.** Contracts are read first, in their own step, so that long product pages do not push them aside. Every fact needs a word-for-word quote. For a contract sentence, the AI only names the kind of rule, for example "only for its own service". Code decides what each kind is worth, so the same rule always counts the same.
 3. **Check.** Code looks for each quote on the saved page. If a number or a "not" is different, the fact is refused.
 4. **Judge.** The judge gets the checked facts and not the web page. This leaves a page little room to give it orders.
 5. **Challenge.** A different model looks for quotes that do not support their claim, and for sentences in the answer that no fact supports.
