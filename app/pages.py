@@ -36,8 +36,18 @@ BLOCKED_TITLE = re.compile(
 
 NO_SCRIPTS = re.compile(r"java ?script|no-?js|noscript", re.IGNORECASE)
 
-# Hides text that a person cannot see, then returns what is left with the links on the page.
+TRACKING = re.compile(r"utm_|gclid|fbclid|msclkid|_ga|_hs|mc_", re.IGNORECASE)
+
+# Opens the sections that a visitor can open with a click, hides text that nobody can see, then
+# returns what is left with the links on the page.
 READ_PAGE = """() => {
+  document.querySelectorAll('details').forEach((section) => { section.open = true; });
+  for (const button of document.querySelectorAll('[aria-expanded=false][aria-controls]')) {
+    const section = document.getElementById(button.getAttribute('aria-controls'));
+    if (!section || button.closest('nav, header')) continue;
+    section.hidden = false;
+    if (getComputedStyle(section).display === 'none') section.style.display = 'block';
+  }
   const clear = (color) => color === 'transparent' || /^rgba\\(.*, 0\\)$/.test(color);
   const behind = (element) => {
     for (let e = element; e; e = e.parentElement) {
@@ -305,8 +315,11 @@ def same_site(home: str, url: str) -> bool:
 
 
 def page_key(url: str) -> str:
+    """The same for two addresses of one page. "?id=12" and "?id=13" are different documents."""
     parts = urlsplit(url)
-    return f"{(parts.hostname or '').removeprefix('www.')}{parts.path.rstrip('/')}".lower()
+    query = "&".join(sorted(p for p in parts.query.split("&") if p and not TRACKING.match(p)))
+    host = (parts.hostname or "").removeprefix("www.")
+    return f"{host}{parts.path.rstrip('/')}{'?' if query else ''}{query}".lower()
 
 
 def describe(error: Exception) -> str:

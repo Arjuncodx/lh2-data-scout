@@ -1,5 +1,6 @@
 """These tests open a real browser on a small local website."""
 
+import asyncio
 import contextlib
 
 import pytest
@@ -125,6 +126,31 @@ async def test_the_same_text_at_a_second_address_is_not_a_second_source(test_sit
     assert len(reader.signals) == 1
 
 
+def test_two_documents_at_one_path_are_two_pages():
+    first, second = "https://www.Acme.test/legal?id=12", "https://acme.test/legal/?id=13"
+    assert pages.page_key(first) != pages.page_key(second)
+    assert pages.page_key(first) == pages.page_key(
+        "http://acme.test/legal?utm_source=x&id=12&gclid=y#top"
+    )
+
+
+async def test_text_behind_a_click_is_read(test_site, reader):
+    """Many contracts sit in sections that a visitor has to open first."""
+    test_site["acme.test/terms"] = (
+        200,
+        {},
+        f"""<title>Terms</title>{LONG}
+        <details><summary>4. Data</summary>Customers own their data.</details>
+        <button aria-expanded="false" aria-controls="p5">5. Use</button>
+        <div id="p5" hidden>We never sell it.</div>
+        <div id="p6" hidden>Nobody can open this.</div>""",
+    )
+    await reader.read_all([("terms", "http://acme.test/terms")])
+    text = reader.signals[0].text
+    assert "Customers own their data." in text and "We never sell it." in text
+    assert "Nobody can open this." not in text
+
+
 async def test_a_guessed_page_counts_only_if_it_exists(test_site, reader):
     test_site["acme.test/data-licensing"] = (200, {}, f"<title>Data</title>{LONG}")
     guesses = [("website", f"http://acme.test/{page}") for page in ("data-licensing", "nothing")]
@@ -133,3 +159,21 @@ async def test_a_guessed_page_counts_only_if_it_exists(test_site, reader):
     assert [(s.url, s.status) for s in reader.signals] == [
         ("http://acme.test/data-licensing", "ok")
     ]
+
+
+async def test_a_visit_that_ran_out_of_time_says_so(test_site, monkeypatch):
+    async def nothing(*_):
+        return []
+
+    async def slow(*_):
+        await asyncio.sleep(60)
+
+    test_site["acme.test/"] = (200, {}, f"<title>Acme</title>{LONG}")
+    for source in ("app.feeds.find_news", "app.filings.read_annual_report", "app.feeds.read_jobs"):
+        monkeypatch.setattr(source, nothing)
+    monkeypatch.setattr("app.research.plan_first", slow)
+    monkeypatch.setattr("app.collect.SITE_SECONDS", 5)
+    found = await collect("Acme", "acme.test")
+    home, note = [signal for signal in found.signals if signal.kind == "website"]
+    assert home.status == "ok"
+    assert (note.status, note.detail) == ("failed", "time ran out before every page was read")

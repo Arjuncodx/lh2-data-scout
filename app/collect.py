@@ -106,9 +106,10 @@ async def read_web(
         problem = type(error).__name__
     findings.signals = reader.signals if reader else []
     refuse_other_companies(findings.signals, name, domain)
-    if not findings.signals:
-        failed = Signal("website", f"https://{domain}/", "failed", detail=problem or "not read")
-        findings.signals.append(failed)
+    if problem or not findings.signals:
+        late = findings.signals and problem == "TimeoutError"
+        detail = "time ran out before every page was read" if late else problem or "not read"
+        findings.signals.append(Signal("website", f"https://{domain}/", "failed", detail=detail))
     return findings, reader
 
 
