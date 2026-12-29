@@ -15,7 +15,11 @@ def work(*companies, sheet):
 def test_a_row_becomes_a_verdict_with_proof(database, fake_sheet, web, clever_ai):
     (row,), (result,) = work(("Acme", "acme.com"), sheet=fake_sheet)
     assert result == {"state": "done", "company": "Acme", "more": False}
-    assert (row["Status"], row["Verdict"], row["Confidence"]) == ("Done", "PURSUE", "46%")
+    assert (row["Status"], row["Verdict"], row["Confidence"]) == (
+        "Done",
+        "PURSUE",
+        "46% (public proof)",
+    )
     assert HOLDS in row["Evidence"] and "https://acme.com/terms" in row["Evidence"]
     assert row["Follow-up question"] == "Which recordings?"
     assert row["Environment fit"] == "No: No software."

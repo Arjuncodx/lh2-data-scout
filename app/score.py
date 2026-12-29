@@ -16,6 +16,7 @@ SOURCE = {
     "news": {"data": 0.6, "rights": 0.4, "scarcity": 0.6, "compliance": 0.4, "timing": 1.0},
 }
 SOURCE["privacy"] = SOURCE["terms"] = SOURCE["legal"]
+CONTRACTS = {"terms", "privacy", "legal", "filing"}
 NO_PROOF_OF_RIGHTS = {"jobs", "news"}
 BLOCKERS = ("data", "rights", "scarcity")  # Each of these alone can end a deal.
 
@@ -149,6 +150,8 @@ def is_empty_proof(fact: Fact, facts: list[Fact]) -> bool:
     overruled = fact.asset == "whole_company" and any(
         other.question == "rights"
         and other.direction == "against"
+        and other.strength == "strong"
+        and other.kind in CONTRACTS
         and other.asset not in NOT_AN_ASSET | {"whole_company"}
         for other in facts
     )

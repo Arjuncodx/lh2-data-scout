@@ -11,11 +11,10 @@ from pydantic import Field
 from app import llm
 from app.evidence import Signal
 from app.quotes import find_quote
-from app.score import Fact
+from app.score import CONTRACTS, Fact
 
 MAX_CALL_TEXT = 260_000
 MAX_FACTS_PER_CALL = 16
-CONTRACTS = {"privacy", "terms", "filing"}
 EXACT_ONLY = {"rights", "compliance"}
 CORE_ASSETS = {"customer_content", "derived_data", "own_operations"}
 
@@ -86,6 +85,8 @@ either. Sharing data with researchers is at most weak "for": it is not a commerc
   Nearly every privacy notice says the company may share "aggregated or anonymised" information. \
 That is about statistics, not records that could train a model: file it as service_telemetry, weak. \
 A right to license de-identified records is different, and counts.
+  A rule about one named product or test ("test answers may not train other models") is weak if the \
+company has other data that is more valuable, and the claim must name that product.
   Being a "data controller" is not ownership. Security certificates, a bankruptcy or a large \
 database are never proof of rights. Encryption, security and "we keep your data safe" say nothing about rights, \
 for or against. A normal privacy notice that is silent about de-identified data \

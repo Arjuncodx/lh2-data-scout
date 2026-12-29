@@ -3,7 +3,7 @@
 import os
 from datetime import UTC, datetime
 
-from app.score import STRENGTH
+from app.score import PASS, STRENGTH
 
 QUOTES_IN_SHEET = 3
 MAX_QUOTE = 220
@@ -24,7 +24,7 @@ def make_cells(result: dict, facts: list[dict]) -> dict[str, str]:
     judgment = result["report"]["judgment"] or {}
     cells |= {
         "Verdict": result["verdict"],
-        "Confidence": f"{result['score']:.0%}",
+        "Confidence": confidence_text(result),
         "Why": why_text(result),
         "Evidence": evidence_text(facts, judgment),
         "Follow-up question": judgment.get("follow_up_question", ""),
@@ -34,6 +34,12 @@ def make_cells(result: dict, facts: list[dict]) -> dict[str, str]:
     if environment := judgment.get("environment"):
         cells["Environment fit"] = f"{environment['answer'].capitalize()}: {environment['reason']}"
     return cells
+
+
+def confidence_text(result: dict) -> str:
+    """The two numbers mean different things, so each one says what it measures."""
+    measured = "blocker proof" if result["verdict"] == PASS else "public proof"
+    return f"{result['score']:.0%} ({measured})"
 
 
 def status_text(result: dict) -> str:

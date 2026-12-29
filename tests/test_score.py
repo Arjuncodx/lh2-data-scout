@@ -268,3 +268,15 @@ def test_data_that_anyone_can_download_is_never_pursued():
     ]
     assert decide(facts, PURSUE, route={2})[1] != PURSUE
     assert decide(facts, PASS)[1] == PASS
+
+
+def test_a_weak_remark_in_the_news_does_not_cancel_an_annual_report():
+    facts = [
+        fact(1, "data", kind="filing", asset="own_operations"),
+        fact(2, "rights", kind="filing", asset="whole_company"),
+        fact(3, "scarcity", kind="filing", asset="own_operations"),
+        fact(4, "compliance", strength="moderate", kind="filing"),
+        fact(5, "rights", "against", "weak", "news", asset="own_operations"),
+    ]
+    verdict, points = decide(facts, PURSUE, route={2})[1:3]
+    assert (verdict, round(points, 2)) == (PURSUE, 0.62)
