@@ -114,7 +114,7 @@ def honest_note(signals: list[Signal], verdict: str) -> str:
         silent = {s.kind for s in signals if s.status == "failed" and s.kind in ("news", "filing")}
         if verdict == score.PASS and silent:
             # Nobody opens a PASS again, so it must say that a data deal could have been missed.
-            return "Done, but part of the news or filings could not be checked"
+            return "Done, but news or annual reports could not be checked"
         return ""
     if any(page.status == "blocked" for page in pages):
         return "Done, but the website refuses bots"

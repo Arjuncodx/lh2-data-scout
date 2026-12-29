@@ -75,7 +75,7 @@ flowchart TB
 | Problem | What happens |
 | --- | --- |
 | The website is dead or refuses bots | The row says so, other sources are still used, and the queue goes on with the next company |
-| A news search or the SEC does not answer | It is listed as not checked. A PASS then carries a warning, because a data deal could have been missed |
+| A news search or the SEC does not answer | The dossier lists who did not answer. If nobody could check the news or the annual report, a PASS carries a warning, because a data deal could have been missed |
 | An AI model is at its limit or down | The next model in the list takes over. The challenger is never the model that judged. If all are at the limit, the job waits |
 | A request stops halfway | Its claim on the job ends and a later run takes over, three attempts in total |
 | The same company twice, a sorted or copied row | One company, one job. Rows are found by a permanent ID, not by position |

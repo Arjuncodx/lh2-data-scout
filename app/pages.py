@@ -151,7 +151,7 @@ class SiteReader:
         self.signals = [
             signal
             for signal in self.signals
-            if signal.status == "ok" or page_key(signal.url) not in guessed
+            if signal.status in ("ok", "blocked") or page_key(signal.url) not in guessed
         ]
 
     def _remember(self, signal: Signal) -> None:

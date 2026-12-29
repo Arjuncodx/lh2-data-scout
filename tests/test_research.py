@@ -168,5 +168,7 @@ async def test_nobody_looked_is_not_the_same_as_no_news(monkeypatch):
     monkeypatch.setattr(feeds, "NEWS_PAUSE", 0)
     answers = {"hn.algolia.com": {"hits": []}, "gdeltproject": "Please ask less often"}
     (silent,) = await feeds.find_news(web(answers), "Acme")
-    assert (silent.status, silent.detail) == ("failed", "GDELT did not answer")
+    assert (silent.status, silent.detail) == ("empty", "GDELT did not answer")
+    (silent,) = await feeds.find_news(web({}), "Acme")
+    assert (silent.status, silent.detail) == ("failed", "Hacker News and GDELT did not answer")
     assert await feeds.find_news(web(answers | {"gdeltproject": {}}), "Acme") == []

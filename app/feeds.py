@@ -140,8 +140,10 @@ async def find_news(client: httpx.AsyncClient, name: str) -> list[Signal]:
             unique.setdefault(plain_name(signal.text), signal)
     silent = [site for site, found in zip(searches, answers, strict=True) if found is None]
     if silent:
+        # GDELT refuses often. Only if nobody answered do we know nothing about the news.
+        status = "failed" if len(silent) == len(searches) else "empty"
         detail = f"{' and '.join(silent)} did not answer"
-        return [*unique.values(), Signal("news", "", "failed", detail=detail)]
+        return [*unique.values(), Signal("news", "", status, detail=detail)]
     return list(unique.values())
 
 

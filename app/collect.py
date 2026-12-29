@@ -67,7 +67,7 @@ async def collect(name: str, domain: str) -> Findings:
             FEED_SECONDS, feeds.read_jobs(client, name, domain, addresses), NO_JOBS
         )
         findings.signals += await filing
-    findings.signals += [signal for signal in await headlines if signal.status == "failed"]
+    findings.signals += [signal for signal in await headlines if signal.status != "ok"]
     if not any(signal.kind == "news" for signal in findings.signals):
         count = len(await headlines)
         detail = f"{count} headlines with this name, none useful" if count else "no headlines found"
