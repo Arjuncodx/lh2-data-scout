@@ -1,6 +1,7 @@
 """Pulls facts with exact quotes out of the saved pages. Code then checks every single quote."""
 
 import asyncio
+import re
 from dataclasses import dataclass
 from datetime import date
 from typing import Literal
@@ -58,12 +59,14 @@ with "...", never join two places, never reword. Code deletes every quote it can
 
 QUESTIONS
 - data. For: specific private data the company creates or holds, best with a type and an amount. \
-Against: it only publishes public information, keeps no data, or is a simple service without \
-meaningful records.
+Against: it is a shop, agency, consultancy, local service or thin tool with only routine records \
+such as orders, invoices and mailing lists; or it cannot read the data, because only the user has \
+the key; or its data is copied from public sources.
 - rights: may the company license the data TO OTHERS, such as LH2?
   Strong for: it already licenses or sells data, or its contract clearly allows it to license \
-de-identified data to third parties. Moderate for: it owns valuable data from its own operations, \
-or may use de-identified data commercially for any purpose. Weak for: unclear wording that only \
+de-identified data to third parties. Moderate for: it creates and owns valuable data in its own operations \
+(clinics, labs, sensors, staff; not customer uploads), or its contract allows commercial use of \
+de-identified data without limiting it to its own services. Weak for: unclear wording that only \
 hints at this.
   Strong against: customers own the data AND the company may use it only to provide the service, or \
 the contract forbids selling, sharing or AI training, or the company is only a data processor. \
@@ -134,14 +137,19 @@ async def extract_facts(name: str, domain: str, identity: str, signals: list[Sig
 
 
 def show_documents(signals: list[Signal]) -> str:
-    share = MAX_CALL_TEXT // len(signals)
-    return "\n\n".join(show_document(n, signal, share) for n, signal in enumerate(signals))
+    """Short pages use little of the space, so the long contracts get the rest."""
+    limits, space = {}, MAX_CALL_TEXT
+    shortest_first = sorted(range(len(signals)), key=lambda n: len(signals[n].text))
+    for done, number in enumerate(shortest_first):
+        limits[number] = min(len(signals[number].text), space // (len(signals) - done))
+        space -= limits[number]
+    return "\n\n".join(show_document(n, signal, limits[n]) for n, signal in enumerate(signals))
 
 
 def show_document(number: int, signal: Signal, limit: int) -> str:
     day = f' date="{signal.published_at:%Y-%m-%d}"' if signal.published_at else ""
     # A page cannot close its own tag and pretend that the rest is ours.
-    text = signal.text[:limit].replace("<document", "(document").replace("</document", "(document")
+    text = re.sub(r"<(?=/?\s*document)", "(", signal.text[:limit], flags=re.IGNORECASE)
     return (
         f'<document number="{number}" kind="{signal.kind}" address="{signal.url}"{day}>\n'
         f"{text}\n</document>"
@@ -150,7 +158,7 @@ def show_document(number: int, signal: Signal, limit: int) -> str:
 
 def check_facts(found: list[tuple[FoundFact, list[Signal]]]) -> Checked:
     checked = Checked([], [])
-    seen: set[tuple[str, str]] = set()
+    seen: set[tuple[str, ...]] = set()
     for fact, documents in found:
         if not 0 <= fact.document < len(documents):
             checked.dropped.append((fact, "it names a page we did not read"))
@@ -161,10 +169,10 @@ def check_facts(found: list[tuple[FoundFact, list[Signal]]]) -> Checked:
             checked.dropped.append((fact, "the quote is not on the saved page"))
         elif fact.asset == "website_visitors" and fact.question in ("data", "rights", "scarcity"):
             checked.dropped.append((fact, "it is about website visitors, not the company's data"))
-        elif (fact.question, quote.lower()) in seen:
+        elif (key := (fact.question, fact.direction, fact.asset, quote.lower())) in seen:
             checked.dropped.append((fact, "the same quote was already used"))
         else:
-            seen.add((fact.question, quote.lower()))
+            seen.add(key)
             checked.facts.append(make_fact(len(checked.facts) + 1, fact, signal, quote))
     return checked
 

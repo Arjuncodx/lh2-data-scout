@@ -1,6 +1,7 @@
 """Checks that a quote really stands on the saved page. The page's own wording is what we keep."""
 
 import re
+import unicodedata
 
 from rapidfuzz import fuzz
 
@@ -43,14 +44,17 @@ def find_quote(quote: str, page: str, exact_only: bool) -> str | None:
 def even_out(text: str) -> tuple[str, list[int]]:
     """Same quote marks, dashes, spaces and letter size. Also returns where each letter was."""
     letters, positions = [], []
-    for position, letter in enumerate(text.translate(SAME)):
-        if letter.isspace():
-            if not letters or letters[-1] == " ":
-                continue
-            letter = " "
-        small = letter.lower()
-        letters.append(small if len(small) == 1 else letter)
-        positions.append(position)
+    for position, original in enumerate(text.translate(SAME)):
+        if unicodedata.category(original) == "Cf":
+            continue  # Soft hyphens and other invisible characters.
+        # PDF files often store "fi" as one special letter. This makes it two normal ones.
+        for letter in unicodedata.normalize("NFKC", original).lower():
+            if letter.isspace():
+                if not letters or letters[-1] == " ":
+                    continue
+                letter = " "
+            letters.append(letter)
+            positions.append(position)
     return "".join(letters), positions
 
 

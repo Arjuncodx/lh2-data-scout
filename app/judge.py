@@ -17,7 +17,7 @@ from app.score import (
     weigh_best_asset,
 )
 
-MAX_CHALLENGED = 14
+MAX_CHALLENGED = 16
 
 
 class Reason(llm.Answer):
@@ -37,13 +37,23 @@ class Environment(llm.Answer):
     facts: list[int]
 
 
+class Training(llm.Answer):
+    answer: Literal["allowed", "forbidden", "not stated"]
+    facts: list[int]
+
+
 class Judgment(llm.Answer):
     verdict: Literal["PURSUE", "EXPLORE", "PASS", "INSUFFICIENT EVIDENCE"]
-    summary: str = Field(description="Two short sentences a busy founder can act on")
+    what_they_have: str = Field(description="One sentence: the data asset and why it is valuable")
+    who_can_license_it: str = Field(description="One sentence: who owns it, and is there a route")
+    recommendation: str = Field(description="One sentence: what LH2 should do now, and why")
     reasons: list[Reason] = Field(description="Two to five reasons, for and against")
-    data_assets: list[DataAsset] = Field(description="At most three")
+    data_assets: list[DataAsset] = Field(description="At most three, most valuable first")
     licensing_route: list[int] = Field(
         description="Rights facts that show a realistic way to license the data. Empty if none"
+    )
+    ai_training: Training = Field(
+        description="May this data be used to train AI models of others? Usually not stated"
     )
     follow_up_question: str
     would_change_my_mind: list[str] = Field(description="Two or three missing facts")
@@ -82,9 +92,10 @@ from companies to train AI models. Decide if LH2's founders should approach this
 its data. You see only facts whose quotes were checked against the source.
 
 VERDICTS
-- PURSUE: verified evidence of valuable private data AND a verified fact that shows a realistic way \
-to license it, and nothing that shows customers own all of it. It means "worth a conversation now", \
-not "legally cleared".
+- PURSUE: verified evidence of one valuable private data asset AND a verified fact that shows a \
+realistic way to license that same asset, with no contract that blocks it and no serious \
+compliance problem. It means "worth a conversation now", not "legally cleared". An existing data \
+licensing business is such a route, even if AI training is not mentioned.
 - EXPLORE: verified evidence of valuable data, but rights or another important question is open.
 - PASS: verified evidence that it has no useful data, or that it cannot license what it holds. \
 Missing information is never a reason for PASS.
@@ -105,7 +116,8 @@ service or its own AI, is not a licensing route.
 
 OUTPUT
 - Every reason cites the numbers of the facts that prove it. Never write what no fact supports.
-- Write plain, short English. In the summary do not use fact numbers.
+- Write plain, short English that a busy founder understands at once. Do not put fact numbers in \
+sentences.
 - The follow-up question is one question that LH2 can send to the company today. It must be about \
 the topic given as the biggest gap, and mention something specific about this company. For a PASS, \
 ask what would have to be true for LH2 to come back.
@@ -133,14 +145,16 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
         if struck:
             facts = [fact for fact in facts if fact.number not in struck]
             asset, weighed = weigh_best_asset(facts, today)
-            if facts:
-                judgment, models["judge"] = await decide(
-                    name, identity, facts, weighed, [model, *llm.READERS]
-                )
+            if not facts:
+                gap = biggest_gap(weighed)
+                return Report(UNSURE, 0, None, describe(weighed), gap, "", "", models, struck)
+            judgment, models["judge"] = await decide(
+                name, identity, facts, weighed, [model, *llm.READERS]
+            )
     known = {fact.number for fact in facts}
     keep_cited(judgment, known)
     verdict, score, corrected = settle(
-        judgment.verdict if facts else UNSURE, facts, weighed, set(judgment.licensing_route)
+        judgment.verdict, facts, weighed, set(judgment.licensing_route)
     )
     return Report(
         verdict,
@@ -178,9 +192,10 @@ async def challenge(
     """A different model looks for claims that go further than their quotes."""
     cited = {n for reason in judgment.reasons for n in reason.facts}
     cited |= set(judgment.licensing_route)
-    checked = [fact for fact in facts if fact.number in cited][:MAX_CHALLENGED]
-    if not checked:
-        return {}, "nothing to check"
+    # Facts the judge did not use still count in the score, so they are checked too.
+    important = ("rights", "data", "compliance")
+    checked = sorted(facts, key=lambda f: (f.number not in cited, f.question not in important))
+    checked = checked[:MAX_CHALLENGED]
     prompt = "\n".join(
         f"{fact.number}. Filed as {fact.direction} {fact.question}.\n"
         f'   Quote: "{fact.quote}"\n   Claim: {fact.claim}'
@@ -196,14 +211,17 @@ async def challenge(
 
 def keep_cited(judgment: Judgment, known: set[int]) -> None:
     """Deletes every sentence that does not point to a fact we still have."""
-    for part in (*judgment.reasons, *judgment.data_assets, judgment.environment):
+    training, environment = judgment.ai_training, judgment.environment
+    for part in (*judgment.reasons, *judgment.data_assets, training, environment):
         part.facts = [number for number in dict.fromkeys(part.facts) if number in known]
     judgment.reasons = [reason for reason in judgment.reasons if reason.facts]
     judgment.data_assets = [asset for asset in judgment.data_assets if asset.facts]
     judgment.licensing_route = [n for n in judgment.licensing_route if n in known]
-    if not judgment.environment.facts and judgment.environment.answer != "maybe":
-        judgment.environment.answer = "maybe"
-        judgment.environment.reason = "No verified fact about its software."
+    if not training.facts:
+        training.answer = "not stated"
+    if not environment.facts and environment.answer != "maybe":
+        environment.answer = "maybe"
+        environment.reason = "No verified fact about its software."
 
 
 def describe(weighed: dict[str, Weighed]) -> dict[str, dict]:

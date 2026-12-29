@@ -85,7 +85,7 @@ async def plan_deeper(
     """Returns the deeper pages to open and the news items that are really about this company."""
     numbered = pick_links(links, {page_key(signal.url) for signal in read})
     pages = "\n".join(
-        f"- [{signal.kind}, {signal.status}] {signal.url}: {signal.text[:350]!r}"
+        f"- [{signal.kind}, {signal.status}] {signal.url}: {signal.text[:600]!r}"
         for signal in read
         if signal.kind in ("website", "privacy", "terms")
     )

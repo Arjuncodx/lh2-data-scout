@@ -53,8 +53,15 @@ def why_text(result: dict) -> str:
     judgment = result["report"]["judgment"]
     if not judgment:
         return "We found no verified facts, so the agent does not guess."
-    corrected = result["report"]["corrected"]
-    return judgment["summary"] + (f" (Verdict changed by code: {corrected}.)" if corrected else "")
+    sentences = [
+        judgment["what_they_have"],
+        judgment["who_can_license_it"],
+        judgment["recommendation"],
+        f"AI training by others: {judgment['ai_training']['answer']}.",
+    ]
+    if corrected := result["report"]["corrected"]:
+        sentences.append(f"(Code changed the verdict: {corrected}.)")
+    return " ".join(sentences)
 
 
 def evidence_text(facts: list[dict], judgment: dict) -> str:

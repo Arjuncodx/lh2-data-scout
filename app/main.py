@@ -28,7 +28,7 @@ async def sheet_problem(_: Request, error: sheet.SheetError) -> JSONResponse:
 
 @app.get("/")
 def home() -> dict:
-    return {"app": "LH2 Data Scout", "stage": 4, "running": True}
+    return {"app": "LH2 Data Scout", "stage": 5, "running": True}
 
 
 @app.post("/api/sync")

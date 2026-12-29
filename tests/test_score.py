@@ -152,5 +152,38 @@ def test_weak_evidence_is_not_enough_for_any_verdict():
     assert decide([fact(1, "data", strength="weak", kind="news")], EXPLORE)[1] == UNSURE
 
 
-def test_plenty_of_evidence_is_never_called_insufficient():
-    assert decide(STRONG_COMPANY, UNSURE)[1] == EXPLORE
+def test_the_judge_may_say_that_the_evidence_is_too_thin():
+    assert decide(STRONG_COMPANY, UNSURE)[1:] == (UNSURE, decide(STRONG_COMPANY, UNSURE)[2], "")
+
+
+def test_a_small_side_dataset_does_not_hide_that_customers_own_the_records():
+    side = fact(9, "data", strength="moderate", asset="own_operations")
+    asset, verdict, *_ = decide([*CUSTOMERS_OWN_IT, side], PASS)
+    assert (asset, verdict) == ("customers' data", PASS)
+
+
+def test_a_right_to_customers_deidentified_data_is_no_right_to_another_dataset():
+    facts = [
+        *CUSTOMERS_OWN_IT[:2],
+        fact(3, "rights", kind="terms", asset="derived_data"),
+        fact(4, "data", asset="own_operations"),
+    ]
+    assert decide(facts, PURSUE, route={3})[1] != PURSUE
+
+
+def test_deidentified_data_made_from_its_own_records_belongs_to_them():
+    facts = [
+        fact(1, "data", kind="filing", asset="own_operations"),
+        fact(2, "rights", kind="filing", asset="derived_data"),
+    ]
+    assert decide(facts, PURSUE)[:2] == ("its own data", PURSUE)
+
+
+def test_a_shop_with_one_nice_sentence_is_not_explore():
+    shop = [fact(1, "data", "against"), fact(2, "data", strength="weak"), fact(3, "timing")]
+    assert decide(shop, EXPLORE)[1] == PASS
+
+
+def test_the_follow_up_question_is_never_about_timing():
+    known = [fact(n, q) for n, q in enumerate(("data", "rights", "scarcity", "compliance"), 1)]
+    assert biggest_gap(weigh(known, TODAY)) != "timing"

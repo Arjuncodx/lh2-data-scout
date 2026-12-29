@@ -45,7 +45,10 @@ def clever_ai(saved_ai):
         "Doubts": {"unsupported": []},
         "Judgment": {
             "verdict": "PURSUE",
-            "summary": "It owns recordings.",
+            "what_they_have": "It owns recordings.",
+            "who_can_license_it": "It can.",
+            "recommendation": "Write to them.",
+            "ai_training": {"answer": "not stated", "facts": []},
             "reasons": [{"text": "It owns them", "facts": [1, 2]}],
             "data_assets": [],
             "licensing_route": [1, 2],

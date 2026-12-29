@@ -40,6 +40,11 @@ def test_two_places_joined_together_are_refused():
     assert find_quote("Our archive. Users keep their rights.", PAGE, exact_only=False) is None
 
 
+def test_special_pdf_letters_and_invisible_hyphens_do_not_matter():
+    page = "All de-\u00adidentiﬁed data is conﬁdential and stays with the customer."
+    assert find_quote("de-identified data is confidential and stays", page, True)
+
+
 def test_the_saved_quote_is_really_on_the_page():
     page = "İstanbul office. " + PAGE
     assert find_quote("users keep their rights", page, True) in page
