@@ -8,7 +8,13 @@ import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 # Every model has a free daily limit of its own: about 500 calls for a reader, 20 for a judge.
-READERS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+# The last two readers are spare: they help only on a day when both small models are used up.
+READERS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3-flash-preview",
+    "gemini-3.5-flash",
+]
 JUDGES = [
     "gemini-3.8-flash",
     "gemini-3.7-flash",
