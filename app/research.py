@@ -2,7 +2,7 @@
 
 Round 1: from the home page, who is this company and which pages can answer our questions?
 Round 2: after reading those, which deeper pages and which news stories are worth opening?
-If no AI answers, simple keyword rules choose the pages, so research never stops completely.
+If no AI answers, the company waits: pages picked blindly would give a confident wrong answer.
 """
 
 import re
@@ -68,10 +68,7 @@ async def plan_first(name: str, home: Signal, links: dict[str, str]) -> tuple[st
         f"Choose up to {FIRST_PAGES} links, best first. Always include the privacy policy and the "
         "main customer terms if they exist."
     )
-    try:
-        plan, _ = await llm.ask(llm.READERS, SYSTEM, prompt, FirstPlan)
-    except llm.LLMUnavailable:
-        return "", by_keywords(numbered)
+    plan, _ = await llm.ask(llm.READERS, SYSTEM, prompt, FirstPlan)
     return plan.identity.strip(), chosen(plan.pages, numbered)[:FIRST_PAGES]
 
 
@@ -84,6 +81,8 @@ async def plan_deeper(
 ) -> tuple[list, list[Signal]]:
     """Returns the deeper pages to open and the news items that are really about this company."""
     numbered = pick_links(links, {page_key(signal.url) for signal in read})
+    if not numbered and not headlines:
+        return [], []
     pages = "\n".join(
         f"- [{signal.kind}, {signal.status}] {signal.url}: {signal.text[:600]!r}"
         for signal in read
@@ -104,11 +103,7 @@ async def plan_deeper(
         "company's name: leave those out, and leave out anything you are not sure about. Prefer "
         "layoffs, shutdowns, sales, lawsuits, funding, data deals and data privacy."
     )
-    try:
-        plan, _ = await llm.ask(llm.READERS, SYSTEM, prompt, DeeperPlan)
-    except llm.LLMUnavailable:
-        # Without an AI we cannot tell which news is about this company, so we use none.
-        return [], []
+    plan, _ = await llm.ask(llm.READERS, SYSTEM, prompt, DeeperPlan)
     wanted = [headlines[n] for n in dict.fromkeys(plan.news) if 0 <= n < len(headlines)]
     return chosen(plan.pages, numbered)[:DEEPER_PAGES], wanted[:NEWS_TO_OPEN]
 
@@ -141,21 +136,3 @@ def show_links(links: list[tuple[str, str]]) -> str:
 
 def chosen(pages: list[PageChoice], links: list[tuple[str, str]]) -> list[tuple[str, str]]:
     return [(page.kind, links[page.link][0]) for page in pages if 0 <= page.link < len(links)]
-
-
-def by_keywords(links: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    def first(kind: str, words: str, count: int) -> list[tuple[str, str]]:
-        found = [
-            url
-            for url, text in links
-            if re.search(words, f"{urlsplit(url).path} {text}", re.IGNORECASE)
-        ]
-        return [(kind, url) for url in found[:count]]
-
-    return (
-        first("privacy", r"privacy", 1)
-        + first("terms", r"\bterms|agreement|/legal", 2)
-        + first("website", r"about|company", 1)
-        + first("website", r"product|platform|\bdata\b|solution", 2)
-        + first("website", r"career|/jobs", 1)
-    )

@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from app import collect, feeds, filings, lookup, research
+from app import collect, feeds, filings, llm, lookup, research
 from app.evidence import Signal
 
 HOME = Signal("website", "https://acme.com/", "ok", "Acme records things.")
@@ -24,9 +24,9 @@ async def test_the_ai_chooses_pages_by_number_and_wrong_numbers_are_ignored(save
     assert identity and pages == [("terms", order[0][0])]
 
 
-async def test_without_an_ai_keywords_choose_the_pages(saved_ai):
-    _, pages = await research.plan_first("Acme", HOME, LINKS)
-    assert ("privacy", "https://acme.com/privacy") in pages
+async def test_without_an_ai_the_company_waits(saved_ai):
+    with pytest.raises(llm.LLMUnavailable):
+        await research.plan_first("Acme", HOME, LINKS)
 
 
 def test_legal_pages_come_first_and_read_pages_are_left_out():
@@ -45,8 +45,6 @@ async def test_news_about_another_company_is_left_out(saved_ai):
     ]
     saved_ai.answers["DeeperPlan"] = {"pages": [], "news": [2, 2, 40]}
     assert await research.plan_deeper("Acme", "", [HOME], {}, news) == ([], [news[2]])
-    saved_ai.answers.clear()
-    assert await research.plan_deeper("Acme", "", [HOME], {}, news) == ([], [])
 
 
 def web(answers):

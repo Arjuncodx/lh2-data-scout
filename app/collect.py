@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import httpx
 from playwright.async_api import async_playwright
 
-from app import feeds, filings, research
+from app import feeds, filings, llm, research
 from app.evidence import Signal, mentions
 from app.pages import BOT_NAME, SiteReader, same_site
 from app.safety import SafeProxy
@@ -61,7 +61,9 @@ async def collect(name: str, domain: str) -> Findings:
         ]
         findings.signals += await filing
     if not any(signal.kind == "news" for signal in findings.signals):
-        findings.signals.append(Signal("news", "", "empty", detail="no news about this company"))
+        count = len(await headlines)
+        detail = f"{count} headlines with this name, none useful" if count else "no headlines found"
+        findings.signals.append(Signal("news", "", "empty", detail=detail))
     return findings
 
 
@@ -90,6 +92,8 @@ async def read_web(
                     await research_site(reader, findings, name, domain, headlines)
             finally:
                 await browser.close()
+    except llm.LLMUnavailable:
+        raise  # The company waits for the AI. Guessing which pages matter would be worse.
     except Exception as error:  # noqa: BLE001 - a crash must not lose the pages we already have.
         problem = type(error).__name__
     findings.signals = reader.signals if reader else []

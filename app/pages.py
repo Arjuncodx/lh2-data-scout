@@ -21,6 +21,7 @@ BOT_NAME = "CompanyResearchBot"
 PAGE_SECONDS = 30
 PAGES_AT_ONCE = 3
 LITTLE_TEXT = 300
+SHORT_PAGE = 4_000
 MAX_PDF_PAGES = 60
 MAX_SITEMAPS = 4
 MAX_SITEMAP_LINKS = 3_000
@@ -32,6 +33,8 @@ BLOCKED_TITLE = re.compile(
     r"|security check|verify you are|bot verification|pardon our interruption",
     re.IGNORECASE,
 )
+
+NO_SCRIPTS = re.compile(r"java ?script|no-?js|noscript", re.IGNORECASE)
 
 # Hides text that a person cannot see, then returns what is left with the links on the page.
 READ_PAGE = """() => {
@@ -138,7 +141,7 @@ class SiteReader:
             else:
                 # Without scripts first, which costs a fraction of the processor time.
                 signal = await self._open(self._light, kind, url)
-                if signal.status in ("empty", "failed") and signal.detail != "HTTP 404":
+                if signal.detail != "HTTP 404" and needs_scripts(signal):
                     signal = await self._open(self._scripts, kind, url)
         self._remember(signal)
 
@@ -251,6 +254,13 @@ class SiteReader:
         if response.status_code != 200 or "<html" in response.text[:500].lower():
             return None
         return Protego.parse(response.text[:500_000])
+
+
+def needs_scripts(signal: Signal) -> bool:
+    """True if the page did not open, or if it is only a note such as "please enable JavaScript"."""
+    if signal.status == "ok":
+        return len(signal.text) < SHORT_PAGE and bool(NO_SCRIPTS.search(signal.text + signal.url))
+    return signal.status in ("empty", "failed")
 
 
 def problem_signal(kind: str, url: str, problem: str) -> Signal:

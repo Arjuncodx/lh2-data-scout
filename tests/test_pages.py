@@ -45,6 +45,15 @@ async def test_a_page_that_needs_scripts_is_read_too(test_site, reader):
     assert reader.signals[0].status == "ok"
 
 
+async def test_a_note_about_scripts_is_not_the_page(test_site, reader):
+    """Duolingo sends browsers without scripts to a page that asks to switch them on."""
+    note = "<p>Please enable JavaScript to use this site. It is free, fun and it works well. </p>"
+    script = f"<body>{note * 3}<script>document.body.innerHTML = {LONG!r}</script>"
+    test_site["app.test/terms"] = (200, {}, script)
+    await reader.read_all([("terms", "http://app.test/terms")])
+    assert "nine hospitals" in reader.signals[0].text
+
+
 async def test_robots_txt_is_respected(test_site, reader):
     test_site["shy.test/robots.txt"] = (200, {}, "User-agent: *\nDisallow: /private")
     test_site["shy.test/private"] = (200, {}, LONG)
