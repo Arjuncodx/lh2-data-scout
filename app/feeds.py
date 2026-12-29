@@ -11,7 +11,7 @@ import httpx
 from app.evidence import Signal, clean_text, mentions, plain_name
 
 MAX_JOBS = 6
-NEWS_SECONDS = 10
+NEWS_SECONDS = 15  # A refusal of GDELT alone takes 12.
 NEWS_PAUSE = 6  # GDELT allows one question every five seconds.
 MAX_NEWS_AGE = timedelta(days=730)
 BOARDS = {

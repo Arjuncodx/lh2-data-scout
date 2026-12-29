@@ -15,7 +15,7 @@ from app.pages import BOT_NAME, SiteReader, same_site
 from app.safety import SafeProxy
 
 SITE_SECONDS = 110
-FEED_SECONDS = 30
+FEED_SECONDS = 40
 MAX_BYTES = 15_000_000
 # The kind of source, and what the dossier says about it when nobody answers.
 NO_NEWS_SEARCH = "news: the news search did not answer"
