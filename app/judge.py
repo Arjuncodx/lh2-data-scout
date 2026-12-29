@@ -1,6 +1,5 @@
 """Weighs the verified facts, lets a second model attack them, and settles the verdict."""
 
-import contextlib
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from typing import Literal
@@ -8,6 +7,7 @@ from typing import Literal
 from pydantic import Field
 
 from app import llm
+from app.quotes import unquoted_amounts
 from app.score import (
     NOT_AN_ASSET,
     PER_ASSET,
@@ -56,7 +56,8 @@ class Judgment(llm.Answer):
         "rights fact proves an owner, say that public pages do not confirm who owns it"
     )
     recommendation: str = Field(
-        description="One sentence: the concrete next step for LH2 and the reason"
+        description="One sentence. Start with the action, such as contact now, send one exploratory "
+        "note, or do not spend time. Then name the decisive fact, and the one blocker or open question"
     )
     reasons: list[Reason] = Field(description="Two to five reasons, for and against")
     data_assets: list[DataAsset] = Field(description="At most three, most valuable first")
@@ -102,6 +103,7 @@ class Report:
     struck: dict[int, str] = field(default_factory=dict)  # Fact number: why.
     reworded: dict[int, str] = field(default_factory=dict)  # Fact number: the first claim.
     counted: list[int] = field(default_factory=list)  # Facts about the asset of the verdict.
+    unconfirmed: list[str] = field(default_factory=list)  # Amounts that no quote contains.
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -115,8 +117,9 @@ VERDICTS
 - PURSUE: verified evidence of one valuable private data asset AND a verified fact that shows a \
 realistic way to license that same asset, with no contract that blocks it and no serious \
 compliance problem. It means "worth a conversation now", not "legally cleared". An existing data \
-licensing business is such a route, even if AI training is not mentioned. So is data that the \
-company itself owns, together with a right to use it de-identified for any purpose.
+licensing business is such a route, even if AI training is not mentioned. A policy \
+that lets the company use de-identified data "for any purpose" is common legal text and no such \
+route: it needs a sign that others can get the data.
 - EXPLORE: verified evidence of valuable data, but rights or another important question is open.
 - PASS: verified evidence that it has no useful data, or that it cannot license what it holds. \
 Missing information is never a reason for PASS.
@@ -193,34 +196,39 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
         doubts, unproven, models["challenger"] = await challenge(others, judgment, facts)
         struck = {doubt.fact: doubt.problem for doubt in doubts if doubt.action == "strike"}
         reworded = reword(facts, doubts)
-    if struck or unproven:
+    if struck:
+        # With less evidence the judge may think differently, so it decides again.
         facts = [fact for fact in facts if fact.number not in struck]
         asset, weighed = weigh_best_asset(facts, today)
+        judgment = None
         if facts:
-            note = "".join(f"- {problem[:300]}\n" for problem in unproven[:6])
-            note = note and f"A reviewer found statements that no fact proves. Avoid them:\n{note}"
             judgment, models["judge"] = await decide(
-                about, facts, weighed, [model, *llm.judge_models()], note
+                about, facts, weighed, [model, *llm.judge_models()], show_unproven(unproven)
             )
-        else:
-            judgment = None
-    verdict, score, corrected = UNSURE, 0.0, ""
+        unproven = []
+    verdict, score, corrected, unconfirmed = UNSURE, 0.0, "", []
     if judgment:
         # A right to license one asset never opens the door to another one.
         verdict, score, corrected = settle(
             judgment.verdict, facts_about(asset, facts), weighed, set(judgment.licensing_route)
         )
-        if corrected:
+        unproven += [f"{amount}: no quote has this number" for amount in invented(judgment, facts)]
+        if corrected or unproven:
             # The text must explain the verdict that the rules settled on, not the refused one.
+            because = f" by fixed rules, because {corrected}" if corrected else ""
             settled = (
-                f"The verdict is already settled by fixed rules: {verdict}, because {corrected}. "
+                f"The verdict is already settled{because}: {verdict}. "
                 "Write every sentence so that it honestly explains this verdict.\n"
             )
-            with contextlib.suppress(llm.LLMUnavailable):
-                judgment, models["judge"] = await decide(
-                    about, facts, weighed, [model, *llm.judge_models()], settled
-                )
+            judgment, models["judge"] = await decide(
+                about,
+                facts,
+                weighed,
+                [model, *llm.judge_models()],
+                settled + show_unproven(unproven),
+            )
         keep_cited(judgment, {fact.number for fact in facts})
+        unconfirmed = invented(judgment, facts)
     return Report(
         verdict,
         score,
@@ -233,7 +241,27 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
         struck,
         reworded,
         [fact.number for fact in facts_about(asset, facts)],
+        unconfirmed,
     )
+
+
+def show_unproven(problems: list[str]) -> str:
+    if not problems:
+        return ""
+    lines = "".join(f"- {problem[:300]}\n" for problem in problems[:8])
+    return f"A reviewer found statements that no fact proves. Avoid them:\n{lines}"
+
+
+def invented(judgment: Judgment, facts: list[Fact]) -> list[str]:
+    """Amounts in the answer that no quote contains. Plain code, so it also checks the last draft."""
+    sentences = [
+        judgment.what_they_have,
+        judgment.who_can_license_it,
+        judgment.recommendation,
+        judgment.follow_up_question,
+        *(reason.text for reason in judgment.reasons),
+    ]
+    return unquoted_amounts(sentences, [fact.quote for fact in facts])
 
 
 async def decide(

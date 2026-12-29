@@ -1,6 +1,8 @@
 # LH2 Data Scout
 
-**Type a company into a Google Sheet. A few minutes later the Sheet says whether LH2 should approach that company to license its data, with the exact sentences that prove it.**
+**Type a company into a Google Sheet. The agent researches it and writes back a first call: should LH2 approach this company to license its data? Every claim links to an exact quote on a public page.**
+
+It usually takes a few minutes. When the free AI limits are used up, the row says so and is finished on a later run. It does not replace a lawyer or a conversation. It tells a founder who is worth an email, whose own contracts already say no, and which one question to ask next.
 
 [Live app](https://lh2-data-scout.vercel.app) · [All results as data](https://lh2-data-scout.vercel.app/api/companies) · [Runs](https://github.com/Arjuncodx/lh2-data-scout/actions/workflows/pipeline.yml)
 
@@ -55,11 +57,12 @@ flowchart LR
 3. **Check.** Code looks for each quote on the saved page. A changed number or a missing "not" is refused.
 4. **Judge.** A stronger model sees only checked facts, never the web page, so a page has very little room to give it orders.
 5. **Challenge.** A model from another company looks for quotes that do not prove their claim, and for sentences in the answer that no fact proves.
-6. **Rules.** Code blocks any verdict that the facts do not allow. The AI has the opinion, code has the veto.
+6. **Rules.** Code blocks any verdict that the facts do not allow, and compares every amount in the final text with the quotes. The AI has the opinion, code has the veto.
 
-### Three decisions I would defend
+### Four decisions I would defend
 
 - **Rights are weighed per kind of data.** A company can own its lab data and only store its customers' files. One must never unlock the other. A specific contract also beats a general statement such as "we license data".
+- **PURSUE needs more than permission.** Many privacy policies say "we may use de-identified data for any purpose". That is common legal text and not a sign that the company would sell. PURSUE needs a sign that others can really get the data; without one the answer is EXPLORE.
 - **The number is proof, not probability.** For PURSUE and EXPLORE it says how much of the five questions public pages answer. For PASS it says how strong the blocker is. The Sheet writes which one it is.
 - **Waiting is better than guessing.** If every free AI model is at its limit, the company waits and loses no attempt. An early version fell back to keywords, and reported "no news" about a company that had plenty.
 
@@ -103,6 +106,10 @@ Twelve companies are a sanity check, not a measurement of accuracy. The labels c
 - The weights and the 35% threshold are my starting values. They are not learned from real LH2 decisions.
 - Some sites refuse bots. The agent respects that and `robots.txt`, and says so.
 - The dossiers and the API are public, because this is a demo. A real list of prospects would need a login.
+
+## What if somebody adds 500 companies tomorrow?
+
+The queue takes them, and no result is lost. The AI limits break first: one company needs about 5 to 9 AI answers, so the free plan finishes a few dozen companies a day. A paid key removes that limit. Next is Vercel's free computing time of 4 hours a month, because each company opens a real browser. The same Docker image can run on more machines at once without a code change, because each worker takes its own job from Postgres.
 
 ## What I would build next
 

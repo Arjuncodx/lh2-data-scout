@@ -21,6 +21,25 @@ NEGATIVE = re.compile(
     r"\b(?:no|not|never|none|nor|neither|without|cannot|except|unless|prohibit\w*|\w+n't)\b"
 )
 
+UNITS = {
+    **dict.fromkeys(("k", "thousand"), 1e3),
+    **dict.fromkeys(("m", "mn", "million"), 1e6),
+    **dict.fromkeys(("b", "bn", "billion"), 1e9),
+    **dict.fromkeys(("tn", "trillion"), 1e12),
+}
+AMOUNT = re.compile(
+    rf"(?<![\w.,/-])(\d+(?:[.,]\d+)*)(?:\+?\s?({'|'.join(UNITS)})\b)?(?![\w/]|-[a-z])",
+    re.IGNORECASE,
+)
+WORDS = {
+    word: str(number)
+    for number, word in enumerate(
+        ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"], 1
+    )
+}
+SMALL = 12  # "Two contracts" or "3 years" is not an amount that somebody could check.
+ROUNDED = 0.02
+
 
 def find_quote(quote: str, page: str, exact_only: bool) -> str | None:
     """Returns the matching text from the page, or None if the page does not say this."""
@@ -90,3 +109,33 @@ def whole_words(text: str, start: int, end: int) -> tuple[int, int]:
 def key_words(text: str) -> tuple[list[str], list[str]]:
     """Numbers and negative words must be the same in a near match."""
     return re.findall(r"\d+(?:[.,]\d+)*", text), NEGATIVE.findall(text)
+
+
+def unquoted_amounts(sentences: list[str], quotes: list[str]) -> list[str]:
+    """Amounts in our own sentences that no quote contains. "1.4 billion" equals "1,400 million"."""
+    known = [value for quote in quotes for _, value in amounts(quote)]
+    return list(
+        dict.fromkeys(
+            shown
+            for sentence in sentences
+            for shown, value in amounts(sentence)
+            if not any(abs(value - other) <= ROUNDED * max(value, other) for other in known)
+        )
+    )
+
+
+def amounts(text: str) -> list[tuple[str, float]]:
+    """Every amount as it is written and as a number, without years and small counts."""
+    text = re.sub(
+        rf"\b({'|'.join(WORDS)})\b", lambda m: WORDS[m[0].lower()], text, flags=re.IGNORECASE
+    )
+    found = []
+    for match in AMOUNT.finditer(text):
+        digits, unit = match[1].replace(",", ""), (match[2] or "").lower()
+        if digits.count(".") > 1:
+            digits = digits.replace(".", "")
+        value = float(digits) * UNITS.get(unit, 1)
+        is_year = not unit and re.fullmatch(r"(19|20)\d\d", match[1])
+        if value > SMALL and not is_year:
+            found.append((match[0].strip(), value))
+    return found

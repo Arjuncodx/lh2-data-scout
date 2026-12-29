@@ -67,6 +67,8 @@ def why_text(result: dict) -> str:
     ]
     if corrected := result["report"]["corrected"]:
         sentences.append(f"(Code changed the verdict: {corrected}.)")
+    if unconfirmed := result["report"].get("unconfirmed"):
+        sentences.append(f"(No quote confirms this number: {', '.join(unconfirmed)}.)")
     return " ".join(sentences)
 
 

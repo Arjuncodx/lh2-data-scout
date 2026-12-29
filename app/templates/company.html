@@ -26,6 +26,7 @@
 
 {% if d %}
 {% if d.note %}<p class="notice">{{ d.note }}. The verdict rests on other sources.</p>{% endif %}
+{% if d.unconfirmed %}<p class="notice">No quote confirms this number: {{ d.unconfirmed | join(", ") }}. Check it before you use it.</p>{% endif %}
 {% if d.corrected %}<p class="notice">Our rules changed the AI’s first answer: {{ d.corrected }}.</p>{% endif %}
 
 <div class="split">

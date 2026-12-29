@@ -1,6 +1,6 @@
 import pytest
 
-from app.quotes import find_quote
+from app.quotes import find_quote, unquoted_amounts
 
 PAGE = (
     "Our archive. We hold 1,200 hours of “clinical” audio –  recorded\nsince 2009.\n"
@@ -64,3 +64,18 @@ def test_a_left_out_not_is_never_repaired():
     page = "We may license the customer data to our partners, but not to anyone who trains models."
     short = "We may license the customer data to anyone who trains models."
     assert find_quote(short, page, exact_only=True) is None
+
+
+@pytest.mark.parametrize(
+    ("sentence", "quote", "missing"),
+    [
+        ("Over 1.4 billion documents", "contains 1,400 million documents", []),
+        ("About 8.6 million records", "8,613,402 de-identified records", []),
+        ("It has 2B exercises and 500+ million users", "two billion exercises, 500M users", []),
+        ("It holds 3 billion records", "3 million records", ["3 billion"]),
+        ("40% of 9,000 clinics", "in 9,000 clinics", ["40"]),
+        ("Its 10-K of 2025 names two contracts and 24/7 support", "no number here", []),
+    ],
+)
+def test_amounts_in_our_sentences_must_be_in_a_quote(sentence, quote, missing):
+    assert unquoted_amounts([sentence], [quote]) == missing

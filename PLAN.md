@@ -321,3 +321,22 @@ Arjun labels 12 companies by hand before seeing the agent’s answers: four like
 ## What to change next
 
 With more time: label hundreds of companies to tune the confidence score, move to a paid model limit, and let LH2’s team correct verdicts so the agent learns what they accept.
+
+## What changed while building, and why
+
+The plan above is the design from before the first line of code. These parts turned out differently.
+
+| Plan | Built | Why |
+| --- | --- | --- |
+| Follow links to privacy and terms by their names | An AI reads the site and plans which pages can answer the five questions, in two rounds | Keywords missed the contracts that mattered. If no AI is available the job waits, because a keyword fallback reported "no news" wrongly |
+| One extraction call | Contracts are read first in their own call | A decisive sentence in a long contract was lost between product pages |
+| Google News RSS | Hacker News and GDELT, plus annual reports from the SEC | Their terms allow automated use, and an annual report is strong evidence |
+| Rights weighed for the whole company | Rights, Data and Scarcity weighed per kind of data | A company can own its lab data and only store its customers' files |
+| All rights facts count alike | A strong contract about specific data beats a general statement | "We license data" in an annual report does not undo a customer contract |
+| PASS from Data or Rights | Also from Scarcity | Data that anyone can download is not worth a licence |
+| The 35% check uses all questions | It leaves out Timing | Timing says when to call, not what we know |
+| The challenger checks PURSUE and EXPLORE | It checks PASS too, and the sentences of the answer | A wrong PASS hides a good company |
+| Nothing checked the final text | Code compares every amount in it with the quotes | The last draft was seen by nobody |
+| A secret token for the schedule | GitHub's own signed identity (OIDC) | There is no password to steal |
+| Arjun labels 12 companies by hand | Two other AI models chose difficult companies and their verdicts, saved in git before the first run | Harder than companies we would have picked ourselves. They still need a human check |
+| Break-it button | Left out | The dead website in the live Sheet shows the same thing |

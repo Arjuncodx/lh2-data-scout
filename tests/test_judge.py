@@ -244,7 +244,7 @@ async def test_text_and_verdict_agree_after_the_rules_change_the_verdict(saved_a
     prompts = [prompt for name, prompt in saved_ai.asked if name == "Judgment"]
     assert report.verdict == "EXPLORE" and report.corrected
     assert "already settled" not in prompts[0]  # The first answer is free.
-    assert "already settled by fixed rules: EXPLORE" in prompts[-1]
+    assert "already settled by fixed rules" in prompts[-1] and ": EXPLORE." in prompts[-1]
 
 
 async def test_usage_statistics_are_never_offered_to_the_judge(saved_ai):
@@ -281,3 +281,13 @@ async def test_the_answer_about_ai_training_is_checked_too(saved_ai):
     doubts = saved_ai.asked[1][1]
     assert "data is forbidden (from facts 3)" in doubts
     assert "invented" not in doubts  # Its fact does not exist, so nobody needs to check it.
+
+
+async def test_an_invented_amount_is_written_again_and_shown_if_it_stays(saved_ai):
+    draft = answer(PURSUE, [1, 2], [2]) | {"what_they_have": "It has 9 million recordings."}
+    saved_ai.answers |= {"Judgment": draft, "Doubts": {"doubts": [], "unproven": ["wrong owner"]}}
+    report = await judge.judge("Acme", "", copy.deepcopy(GOOD_FACTS), TODAY)
+    prompts = [prompt for name, prompt in saved_ai.asked if name == "Judgment"]
+    assert len(prompts) == 2  # One new draft for both problems, not two.
+    assert "9 million: no quote has this number" in prompts[1] and "wrong owner" in prompts[1]
+    assert (report.verdict, report.unconfirmed) == (PURSUE, ["9 million"])
