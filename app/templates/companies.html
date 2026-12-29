@@ -28,7 +28,7 @@
 
 {% if companies %}
 <table class="companies">
-  <thead><tr><th>Company</th><th>Verdict</th><th>What they have</th><th class="number">Evidence</th></tr></thead>
+  <thead><tr><th>Company</th><th>Verdict</th><th>What they have</th><th class="number">Out of 100</th></tr></thead>
   <tbody>
   {% for company in companies %}
     <tr>
@@ -36,7 +36,7 @@
       <td>{% if company.verdict %}<mark class="{{ verdicts[company.verdict].mark }}">{{ verdicts[company.verdict].word }}</mark>{% endif %}
         {% if company.status != "Done" %}<span class="small">{{ company.status }}</span>{% endif %}</td>
       <td>{{ company.what_they_have or "Nothing verified yet." }}</td>
-      <td class="number">{% if company.verdict %}{{ (company.evidence_score * 100) | round | int }}<span class="small">of 100</span>{% endif %}</td>
+      <td class="number">{% if company.verdict %}{{ (company.evidence_score * 100) | round | int }}<span class="small">{{ "blocker proof" if company.verdict == "PASS" else "public proof" }}</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
