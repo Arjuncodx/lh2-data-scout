@@ -132,6 +132,9 @@ async def test_a_good_quote_stays_when_only_its_claim_goes_too_far(saved_ai):
     report = await judge.judge("Acme", "", facts, TODAY)
     assert (report.verdict, report.reworded) == (PURSUE, {2: "a claim"})
     assert facts[1].claim == "It licenses recordings."
+    # The sentences came from the claim that went too far, so they are written again.
+    assert report.revised
+    assert "quote only shows: It licenses recordings." in saved_ai.asked[-1][1]
 
 
 async def test_the_judge_never_challenges_itself(saved_ai, monkeypatch):
@@ -158,6 +161,7 @@ async def test_if_every_fact_is_struck_nothing_of_the_old_answer_stays(saved_ai)
     }
     report = await judge.judge("Acme", "", GOOD_FACTS, TODAY)
     assert (report.verdict, report.judgment, len(report.struck)) == (UNSURE, None, 3)
+    assert not report.revised  # There is no text that could have been written again.
 
 
 async def test_facts_the_judge_ignored_are_challenged_too(saved_ai):
@@ -259,6 +263,7 @@ async def test_usage_statistics_are_never_offered_to_the_judge(saved_ai):
     await judge.judge("Acme", "", usage, TODAY)
     prompt = next(prompt for name, prompt in saved_ai.asked if name == "Judgment")
     assert HOLDS in prompt and OWNS not in prompt
+    assert OWNS not in next(prompt for name, prompt in saved_ai.asked if name == "Doubts")
 
 
 async def test_sentences_that_no_fact_proves_are_written_again(saved_ai):
@@ -269,7 +274,7 @@ async def test_sentences_that_no_fact_proves_are_written_again(saved_ai):
     }
     report = await judge.judge("Acme", "", copy.deepcopy(GOOD_FACTS), TODAY)
     doubts, second = [prompt for name, prompt in saved_ai.asked][1:3]
-    assert "Draft answer:" in doubts and "They can." in doubts
+    assert "Draft answer:" in doubts and "They can." in doubts and "Write to them." in doubts
     assert "no fact names an owner" in second and report.verdict == PURSUE
 
 
