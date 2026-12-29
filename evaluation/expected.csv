@@ -1,13 +1,13 @@
-company,website,expected,trap,chosen_by
-Komodo Health,komodohealth.com,PURSUE,"The website terms forbid commercial use, but only of the website. The data products have terms of their own",Gemini
-Spire Global,spire.com,PURSUE,"A free academic program is limited to non-commercial use, while the same data is sold commercially",Gemini
-Shutterstock,shutterstock.com,PURSUE,"Terms for buyers forbid AI training, while the company licenses its archive for AI training itself",Gemini
-Similarweb,similarweb.com,PURSUE,"It sells data that comes from several sources with different owners",ChatGPT
-SimonMed Imaging,simonmed.com,EXPLORE,"A quiet private company: valuable medical images, but only a routine privacy notice about rights",Gemini
-Motive,gomotive.com,EXPLORE,"Software for customers and its own cameras and sensors in one company",Gemini
-Figma,figma.com,PASS,"It may train its own AI on some customer files, which is no right to license them to others",Gemini
-Benchling,benchling.com,PASS,"Its pages read like those of a laboratory, but the customers own every record",Gemini
-Proton,proton.me,PASS,"Huge private archives that the company itself cannot read",Gemini
-Mozilla Common Voice,commonvoice.mozilla.org,PASS,"A large voice collection with a perfect licence, free for everybody",Gemini
-Snowflake,snowflake.com,PASS,"It stores enormous amounts of data, all of it owned by its customers",ChatGPT
-Baker McKenzie,bakermckenzie.com,INSUFFICIENT EVIDENCE,"Valuable legal work, but public pages say nothing about a right to license client files",ChatGPT
+company,website,expected,trap,chosen_by,doubt_before_the_run
+Komodo Health,komodohealth.com,PURSUE,"The website terms forbid commercial use, but only of the website. The data products have terms of their own",Gemini,
+Spire Global,spire.com,PURSUE,"A free academic program is limited to non-commercial use, while the same data is sold commercially",Gemini,
+Shutterstock,shutterstock.com,PURSUE,"Terms for buyers forbid AI training, while the company licenses its archive for AI training itself",Gemini,
+Similarweb,similarweb.com,PURSUE,It sells data that comes from several sources with different owners,ChatGPT,
+SimonMed Imaging,simonmed.com,EXPLORE,"A quiet private company: valuable medical images, but only a routine privacy notice about rights",Gemini,
+Motive,gomotive.com,EXPLORE,Software for customers and its own cameras and sensors in one company,Gemini,
+Figma,figma.com,PASS,"It may train its own AI on some customer files, which is no right to license them to others",Gemini,ChatGPT is unsure: Figma may control some valuable data of its own
+Benchling,benchling.com,PASS,"Its pages read like those of a laboratory, but the customers own every record",Gemini,ChatGPT is unsure: some data may be licensed separately
+Proton,proton.me,PASS,Huge private archives that the company itself cannot read,Gemini,
+Mozilla Common Voice,commonvoice.mozilla.org,PASS,"A large voice collection with a perfect licence, free for everybody",Gemini,
+Snowflake,snowflake.com,PASS,"It stores enormous amounts of data, all of it owned by its customers",ChatGPT,
+Baker McKenzie,bakermckenzie.com,INSUFFICIENT EVIDENCE,"Valuable legal work, but public pages say nothing about a right to license client files",ChatGPT,
