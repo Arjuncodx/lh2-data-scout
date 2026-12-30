@@ -32,9 +32,15 @@ FORM_TEXT = re.compile(
 )
 # An annual report has hundreds of pages, so only the paragraphs that can matter are kept.
 USEFUL = re.compile(
-    r"licens\w* (?:of |our |the )?data|data licens|de-identif|proprietary data|our data\b|datasets?\b"
+    r"licens\w* (?:of |our |the )?data|data licens|de-identif|proprietary data|our data\b(?! cent)"
+    r"|datasets?\b|data moneti[sz]|anonymi[sz]ed"
     r"|own(?:s|ership)? (?:of )?(?:the |our )?data|customer data|training data|patient records"
-    r"|layoff|reduction in force|restructuring|going concern|chapter 11|data as a service",
+    r"|layoff|reduction in force|restructuring|going concern(?! basis)|chapter 11|data as a service",
+    re.IGNORECASE,
+)
+# Where the company is decides which law it must follow.
+OFFICE = re.compile(
+    r"principal executive offices|headquarters (?:is|are) (?:located )?in|registered office",
     re.IGNORECASE,
 )
 
@@ -93,7 +99,7 @@ async def read_filing(client: httpx.AsyncClient, filing: Filing) -> Signal:
     if filing.form == "8-K":
         signal.text = event_text(page.text, always=TROUBLE in filing.items.split(","))
     else:
-        signal.text = useful_paragraphs(page.text)
+        signal.text = pick_paragraphs(paragraphs_of(page.text))
     signal.status = "ok" if signal.text else "empty"
     return signal
 
@@ -114,8 +120,24 @@ def event_text(markup: str, always: bool) -> str:
     return "\n".join(paragraphs)[:MAX_EVENT_TEXT]
 
 
-def useful_paragraphs(markup: str) -> str:
-    paragraphs = [p for p in paragraphs_of(markup) if USEFUL.search(p)]
+def paragraphs_of_pdf(text: str) -> list[str]:
+    """A PDF has lines, not paragraphs, so lines are joined until a sentence ends."""
+    paragraphs, current = [], ""
+    # The PDF library marks a hyphen at the end of a line with a character of its own.
+    for line in text.replace("\ufffe", "-").split("\n"):
+        current = f"{current} {line}".strip()
+        if (len(current) > 400 and line.endswith((".", ":"))) or len(current) > 1_200:
+            paragraphs.append(current)
+            current = ""
+    return [*paragraphs, current]
+
+
+def pick_paragraphs(paragraphs: list[str]) -> str:
+    office = next((p[:600] for p in paragraphs if OFFICE.search(p[:600])), "")
+    paragraphs = [p for p in paragraphs if USEFUL.search(p)]
+    if not paragraphs:
+        return ""
     # The paragraphs that touch most of our topics come first.
     paragraphs.sort(key=lambda p: -len({match.lower() for match in USEFUL.findall(p)}))
-    return "\n".join(paragraphs[:MAX_PARAGRAPHS])[:MAX_FILING_TEXT]
+    useful = "\n".join(paragraphs[:MAX_PARAGRAPHS])[:MAX_FILING_TEXT]
+    return f"{useful}\n{office}" if office else useful

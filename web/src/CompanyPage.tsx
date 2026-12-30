@@ -1,0 +1,388 @@
+import { useRef, useState } from 'react';
+import { Chat } from './Chat';
+import { LawCheck } from './LawCheck';
+import { Copy, Footer, Header, Outside, Pen, VERDICTS } from './shared';
+import type { CompanyData, Dossier, Fact } from './types';
+
+const BUYERS = { IN: 'India', US: 'United States', EU: 'European Union', GB: 'United Kingdom', CN: 'China' };
+const FIRST = ['Who owns the data?', 'Does it already license data?', 'Which laws matter if the data goes to India?'];
+
+export function CompanyPage({ data }: { data: CompanyData }) {
+  const { company, dossier: d, laws, working } = data;
+  const panel = useRef<HTMLDialogElement>(null);
+  const look = company.verdict ? VERDICTS[company.verdict].look : 'unsure';
+  const facts = new Map(d?.questions.flatMap((q) => q.sides.flatMap(([, list]) => list)).map((f) => [f.number, f]));
+  d?.environment_facts.forEach((fact) => facts.set(fact.number, fact));
+
+  return (
+    <>
+      <Header current="" />
+      <main id="main">
+        <header className={`opened ${look}`}>
+          <p className="tab">{company.name}</p>
+          <div className="cover">
+            <div>
+              <h1>
+                {company.name}
+                {d && <span>{d.verdict.word}</span>}
+              </h1>
+              <p className="lead">
+                {d
+                  ? (d.judgment.recommendation ??
+                    'We found no sentence on a public page that we could verify, so the agent does not guess.')
+                  : company.status === 'NEEDS WEBSITE'
+                    ? `We could not confirm which website belongs to ${company.name}. Type it in the Website column of the Sheet and the agent starts again.`
+                    : `${company.status}. The verdict appears here when the research is finished.`}
+              </p>
+              <p className="facts">
+                {company.domain && <Outside href={`https://${company.domain}`}>{company.domain}</Outside>}
+                {d && <span>Checked {d.checked}</span>}
+                {working && d && <span>Being checked again now</span>}
+              </p>
+            </div>
+            {d?.judgment.follow_up_question && (
+              <aside className="sheet">
+                <h2>Ask them this first</h2>
+                <p>{d.judgment.follow_up_question}</p>
+                <Copy text={d.judgment.follow_up_question}>Copy question</Copy>
+                <Copy text={d.brief}>Copy whole brief</Copy>
+              </aside>
+            )}
+          </div>
+        </header>
+        {d && (
+          <>
+            <nav className="index" aria-label="Parts of this folder">
+              <a href="#answer">Answer</a>
+              <a href="#laws">Data laws</a>
+              <a href="#proof">Proof</a>
+              <a href="#work">How we checked</a>
+              <button type="button" onClick={() => panel.current?.showModal()}>
+                Ask about {company.name}
+              </button>
+            </nav>
+            <Notices d={d} />
+            <Answer d={d} facts={facts} />
+            <LawCheck company={company.id} name={company.name} saved={laws} />
+            <ProofSection d={d} />
+            <Environment d={d} facts={facts} />
+            <Work d={d} company={company.id} name={company.name} />
+            <dialog ref={panel} className="panel" aria-label={`Ask about ${company.name}`} closedby="any">
+              <div className="panel-top">
+                <h2>Ask about {company.name}</h2>
+                <button type="button" className="quiet" onClick={() => panel.current?.close()}>
+                  Close
+                </button>
+              </div>
+              <Chat company={company} buyers={BUYERS} start={FIRST} />
+            </dialog>
+          </>
+        )}
+      </main>
+      <Footer />
+    </>
+  );
+}
+
+function Notices({ d }: { d: Dossier }) {
+  const notes = [
+    d.note && `${d.note}. The verdict rests on other sources.`,
+    d.unconfirmed.length > 0 &&
+      `No quote confirms this number: ${d.unconfirmed.join(', ')}. Check it before you use it.`,
+    d.corrected && `Our rules changed the AI’s first answer: ${d.corrected}.`,
+  ].filter(Boolean);
+  return notes.map((note) => (
+    <p className="notice" key={String(note)}>
+      {note}
+    </p>
+  ));
+}
+
+/** Numbers behind a sentence. A click shows the quote right there. */
+function Refs({ numbers, facts }: { numbers: number[]; facts: Map<number, Fact> }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const fact = open === null ? undefined : facts.get(open);
+  return (
+    <>
+      <span className="refs">
+        {numbers
+          .filter((number) => facts.has(number))
+          .map((number) => (
+            <button
+              type="button"
+              key={number}
+              aria-expanded={open === number}
+              aria-label={`Proof ${number}`}
+              onClick={() => setOpen(open === number ? null : number)}
+            >
+              {number}
+            </button>
+          ))}
+      </span>
+      {fact && (
+        <span className="peek">
+          <q className="quoted">
+            <Pen mark={fact.direction}>{fact.quote}</Pen>
+          </q>
+          <Outside href={fact.link}>
+            {fact.kind_name} on {fact.site}
+          </Outside>
+        </span>
+      )}
+    </>
+  );
+}
+
+function Answer({ d, facts }: { d: Dossier; facts: Map<number, Fact> }) {
+  const { judgment } = d;
+  return (
+    <section id="answer" className="answer">
+      <div>
+        {judgment.what_they_have && (
+          <>
+            <h2>What they have</h2>
+            <p className="big">{judgment.what_they_have}</p>
+            <h2>Who can license it</h2>
+            <p>{judgment.who_can_license_it}</p>
+            <h2>AI training by others</h2>
+            <p>
+              <Pen mark={d.training[0]}>{d.training[1]}</Pen>{' '}
+              {d.training[0] !== 'none' && <Refs numbers={judgment.ai_training.facts} facts={facts} />}
+            </p>
+            <h2>Why this answer</h2>
+            <ul className="reasons">
+              {judgment.reasons.map((reason) => (
+                <li key={reason.text}>
+                  {reason.text} <Refs numbers={reason.facts} facts={facts} />
+                </li>
+              ))}
+            </ul>
+            {judgment.data_assets.length > 0 && (
+              <>
+                <h2>What data exists, and who owns it</h2>
+                <ul className="assets">
+                  {judgment.data_assets.map((asset) => (
+                    <li key={asset.name}>
+                      <span>{asset.name}</span>
+                      <strong>{d.owners[asset.owner]}</strong>
+                      <Refs numbers={asset.facts} facts={facts} />
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {d.revised && (
+              <p className="small">
+                These sentences were written again after a second AI or our rules objected. The quotes are the proof, not
+                the sentences.
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      <aside>
+        <h2>{d.is_pass ? 'How sure the blocker is' : 'Public proof found'}</h2>
+        <p className="total">
+          <strong>{d.score}</strong> of 100
+        </p>
+        <p className="small">
+          {d.is_pass
+            ? 'A pass rests on its strongest blocker, not on the sum below.'
+            : 'How much of the five questions public pages answer. It is not the chance that a deal works.'}
+        </p>
+        <ul className="bars">
+          {d.questions.map((question) => (
+            <li key={question.key}>
+              <a href={`#${question.key}`}>
+                <span>{question.name}</span>
+                <span>
+                  {question.points} of {question.weight}
+                </span>
+                <span className="bar" style={{ width: `${(question.weight / 30) * 100}%` }}>
+                  <i className={question.mark} style={{ width: `${question.filled}%` }} />
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        <p className="key">
+          <Pen mark="for">For a deal</Pen> <Pen mark="open">Disputed</Pen> <Pen mark="against">Against</Pen>
+        </p>
+        {judgment.would_change_my_mind?.length > 0 && (
+          <>
+            <h2>What would change this answer</h2>
+            <ul className="plain">
+              {judgment.would_change_my_mind.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </>
+        )}
+      </aside>
+    </section>
+  );
+}
+
+function ProofSection({ d }: { d: Dossier }) {
+  return (
+    <section id="proof">
+      <h2 className="title">The proof</h2>
+      <p className="lead">
+        Every marked sentence was found, word for word, on the page we saved.
+        {d.asset && ` The verdict is about ${d.asset}.`}
+      </p>
+      {d.questions.map((question) => {
+        const sides = question.sides.filter(([, facts]) => facts.length);
+        return (
+          <section className="question" id={question.key} key={question.key}>
+            <header>
+              <h3>{question.name}</h3>
+              <p>
+                {question.answer}
+                {question.is_gap && '. This is the biggest open question'}
+              </p>
+            </header>
+            <div>
+              {sides.map(([side, facts]) => (
+                <div key={side}>
+                  <h4>{side === 'for' ? 'For a deal' : 'Against a deal'}</h4>
+                  {facts.map((fact) => (
+                    <ProofSheet key={fact.number} fact={fact} />
+                  ))}
+                </div>
+              ))}
+              {!sides.length && <p>No page we read answers this.</p>}
+            </div>
+          </section>
+        );
+      })}
+    </section>
+  );
+}
+
+function ProofSheet({ fact }: { fact: Fact }) {
+  return (
+    <article className="proof" id={`fact-${fact.number}`}>
+      <blockquote>
+        <Pen mark={fact.direction}>{fact.quote}</Pen>
+      </blockquote>
+      <p>
+        <span className="number">{fact.number}</span> {fact.claim}
+      </p>
+      <p className="small">
+        {fact.strength_name} about {fact.asset_name}.{' '}
+        <Outside href={fact.link}>
+          {fact.kind_name} on {fact.site}
+        </Outside>
+        {fact.date && `, ${fact.date}`}
+        {fact.counted === false && '. Not counted, because the verdict is about other data'}
+      </p>
+      {(fact.before || fact.after) && (
+        <details>
+          <summary>Read it on the page we saved</summary>
+          <p className="saved">
+            {fact.before}
+            <Pen mark={fact.direction}>{fact.quote}</Pen>
+            {fact.after}
+          </p>
+        </details>
+      )}
+      {fact.was && <p className="small">The second AI made this claim more careful. Before: “{fact.was}”</p>}
+    </article>
+  );
+}
+
+function Environment({ d, facts }: { d: Dossier; facts: Map<number, Fact> }) {
+  const idea = d.judgment.environment;
+  if (!idea) return null;
+  return (
+    <section>
+      <h2 className="title">Could its software train AI agents?</h2>
+      <p className="lead">
+        {idea.answer[0].toUpperCase() + idea.answer.slice(1)}. {idea.reason} <Refs numbers={idea.facts} facts={facts} />
+      </p>
+      <p className="small">
+        A separate idea: a safe copy of the software in which AI agents practise. It never changes the verdict.
+      </p>
+    </section>
+  );
+}
+
+function Work({ d, company, name }: { d: Dossier; company: number; name: string }) {
+  return (
+    <section id="work" className="work">
+      <h2 className="title">Check our work</h2>
+      <details>
+        <summary>
+          Where we looked: {d.read} of {d.sources.length} sources could be read
+        </summary>
+        <table>
+          <thead>
+            <tr>
+              <th>Source</th>
+              <th>Address</th>
+              <th>Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            {d.sources.map((source, number) => (
+              <tr key={number}>
+                <td>{source.kind_name}</td>
+                <td className="address">
+                  {source.status === 'ok' && /^https?:/.test(source.url) ? (
+                    <Outside href={source.url}>{source.url}</Outside>
+                  ) : (
+                    source.url
+                  )}
+                </td>
+                <td>
+                  {source.status_name}
+                  {source.detail && `: ${source.detail}`}
+                  <span className="small">{source.when}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+      <details>
+        <summary>
+          What we threw out: {d.dropped.length} by code, {d.struck.length} by the second AI
+        </summary>
+        <p>
+          The first AI proposed {d.extracted} facts. {d.used} survived.
+        </p>
+        <ul className="plain">
+          {d.dropped.map((fact, number) => (
+            <li key={`code-${number}`}>
+              <strong>Code:</strong> {fact.reason}. <q>{fact.quote}</q>
+            </li>
+          ))}
+          {d.struck.map((fact) => (
+            <li key={fact.number}>
+              <strong>Second AI:</strong> {fact.struck} <q>{fact.quote}</q>
+            </li>
+          ))}
+        </ul>
+      </details>
+      {d.has_picture && (
+        <details>
+          <summary>The home page as our browser saw it</summary>
+          <img src={`/company/${company}/home.jpg`} alt={`Home page of ${name}`} loading="lazy" width="1024" height="640" />
+        </details>
+      )}
+      <details>
+        <summary>How the number is made</summary>
+        <p>
+          Each question has a maximum: data 30, rights 25, and 15 each for the other three. A quote earns more when it is
+          direct proof and when the source can really know: a contract proves rights, a job post cannot. Repeats from one
+          page count half, then a quarter. Proof for and against cancel each other out.
+        </p>
+        <p className="small">
+          {d.models.reader && `Read by ${d.models.reader}. `}Judged by {d.models.judge}. Attacked by{' '}
+          {d.models.challenger ?? 'nobody, because there was nothing to attack'}.
+        </p>
+      </details>
+    </section>
+  );
+}

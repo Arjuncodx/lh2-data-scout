@@ -1,4 +1,7 @@
 *
 !requirements.txt
 !app/
+app/built/
+!web/
+web/node_modules/
 **/__pycache__/

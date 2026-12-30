@@ -3,19 +3,20 @@
 import asyncio
 import contextlib
 import html
-import io
 import re
+import threading
+from datetime import UTC, datetime
 from typing import Self
-from urllib.parse import urldefrag, urlsplit
+from urllib.parse import unquote, urldefrag, urlsplit
 
 import httpx
+import pypdfium2 as pdfium
 from playwright.async_api import Browser, BrowserContext
 from playwright.async_api import Error as BrowserError
 from protego import Protego
-from pypdf import PdfReader
-from pypdf.errors import PyPdfError
 
-from app.evidence import Signal, clean_text
+from app.evidence import MAX_TEXT, Signal, clean_text
+from app.filings import paragraphs_of_pdf, pick_paragraphs
 from app.safety import UNREACHABLE
 
 BOT_NAME = "CompanyResearchBot"
@@ -24,6 +25,10 @@ PAGES_AT_ONCE = 3
 LITTLE_TEXT = 300
 SHORT_PAGE = 4_000
 MAX_PDF_PAGES = 60
+MAX_REPORT_PAGES = 500
+MAX_INVESTOR_PAGES = 3
+MAX_REPORT_BYTES = 40_000_000  # Annual reports are full of pictures.
+REPORT_SECONDS = 45
 MAX_SITEMAPS = 4
 MAX_SITEMAP_LINKS = 3_000
 MAX_FEEDS = 2
@@ -34,6 +39,18 @@ DEAL = re.compile(
     r"|restructur|\bsells?\b|\bsold\b|funding|raises|series [a-e]\b",
     re.IGNORECASE,
 )
+
+INVESTORS = re.compile(r"investor|shareholder|regulation[-_ ]?46", re.IGNORECASE)
+REPORT = re.compile(r"(?:annual|integrated)[-_ ]*(?:annual[-_ ]*)?report", re.IGNORECASE)
+# Papers that only mention the report, or belong to another company of the group.
+NOT_THE_REPORT = re.compile(
+    r"notice|newspaper|subsidiar|secretarial|sustainab|esop|postal|corrigend|intimation",
+    re.IGNORECASE,
+)
+YEARS = re.compile(
+    r"(?<!\d)20[12]\d(?!\d)|(?<=fy)[12]\d(?!\d)|(?<=20[12]\d[-_])[23]\d(?!\d)", re.IGNORECASE
+)
+one_pdf_at_a_time = threading.Lock()  # The PDF library cannot read two files at once.
 
 ROBOTS = "robots.txt asks bots not to read this page"
 NO_ANSWER = "the site did not answer"
@@ -191,10 +208,81 @@ class SiteReader:
             response = await self._client.get(url)
             response.raise_for_status()
             text = await asyncio.to_thread(pdf_text, response.content)
-        except (httpx.HTTPError, PyPdfError, ValueError, KeyError) as error:
+        except (httpx.HTTPError, pdfium.PdfiumError, ValueError) as error:
             return Signal(kind, url, "failed", detail=f"PDF not readable ({type(error).__name__})")
         status = "ok" if text else "empty"
         return Signal(kind, url, status, text, detail="PDF", source=page_key(url))
+
+    async def read_annual_report(self, home: str) -> None:
+        """The newest annual report on the company's own website.
+
+        Listed companies in India and many other countries must publish it there. The stock exchanges
+        have it too, but NSE's terms forbid bots, and BSE refuses them.
+        """
+        opened: list[str] = []
+        while len(opened) < MAX_INVESTOR_PAGES and not self._newest_report():
+            # A page of reports is better than the page for investors that leads to it.
+            pages = [*self._find(REPORT), *self._find(INVESTORS)]
+            page = next((u for u in pages if u not in opened and same_site(home, u)), None)
+            if page is None:
+                break
+            opened.append(page)
+            found = await self._open(self._light, "filing", page)
+            if needs_scripts(found) or not self._newest_report():
+                await self._open(self._scripts, "filing", page)
+        address = self._newest_report()
+        if not address or page_key(address) in self._opened:
+            return
+        self._opened.add(page_key(address))
+        if problem := await self._forbidden(address):
+            self._remember(problem_signal("filing", address, problem))
+            return
+        try:
+            content = await self._download(address)
+            text = await asyncio.to_thread(pdf_text, content, MAX_REPORT_PAGES)
+        except (httpx.HTTPError, pdfium.PdfiumError, ValueError) as error:
+            detail = f"annual report not readable ({type(error).__name__})"
+            self._remember(Signal("filing", address, "failed", detail=detail))
+            return
+        useful = pick_paragraphs(paragraphs_of_pdf(text))
+        detail = "annual report from the company's own website"
+        status = "ok" if useful else "empty"
+        self._remember(Signal("filing", address, status, useful, detail, source=page_key(address)))
+
+    def _find(self, wanted: re.Pattern) -> list[str]:
+        """Addresses whose words or path match, but no files."""
+        return [
+            url
+            for url, words in self.links.items()
+            if url.startswith("http") and ".pdf" not in url.lower() and wanted.search(url + words)
+        ]
+
+    def _newest_report(self) -> str | None:
+        """Only from the last two years: an older report describes another company."""
+        this_year = datetime.now(UTC).year
+        reports = {}
+        for url, words in self.links.items():
+            name = f"{unquote(urlsplit(url).path).rpartition('/')[2]} {words}"
+            year = newest_year(name)
+            if (
+                ".pdf" in url.lower()
+                and REPORT.search(name)
+                and not NOT_THE_REPORT.search(name)
+                and this_year - 2 <= year <= this_year + 1
+            ):
+                reports[url] = year
+        return max(reports, key=reports.get, default=None)
+
+    async def _download(self, url: str) -> bytes:
+        """A large file, but never more than the memory of the container can hold."""
+        content = bytearray()
+        async with asyncio.timeout(REPORT_SECONDS), self._client.stream("GET", url) as response:
+            response.raise_for_status()
+            async for part in response.aiter_bytes():
+                content += part
+                if len(content) > MAX_REPORT_BYTES:
+                    raise ValueError("the file is too large")
+        return bytes(content)
 
     async def add_sitemap(self, home: str) -> None:
         """Adds the addresses the site itself lists for search engines, often its legal pages."""
@@ -350,9 +438,18 @@ def judge_page(status: int, title: str, text: str, has_login: bool) -> tuple[str
     return "ok", ""
 
 
-def pdf_text(content: bytes) -> str:
-    pages = PdfReader(io.BytesIO(content)).pages[:MAX_PDF_PAGES]
-    return clean_text("\n".join(page.extract_text() for page in pages))
+def pdf_text(content: bytes, most_pages: int = MAX_PDF_PAGES) -> str:
+    with one_pdf_at_a_time, contextlib.closing(pdfium.PdfDocument(content)) as document:
+        pages = [
+            document[number].get_textpage().get_text_range()
+            for number in range(min(len(document), most_pages))
+        ]
+    return clean_text("\n".join(pages), limit=None if most_pages > MAX_PDF_PAGES else MAX_TEXT)
+
+
+def newest_year(text: str) -> int:
+    """The last year in "Annual-Report-2025-26.pdf" or "integrated-report-fy26", or 0."""
+    return max((int(year[-2:]) + 2000 for year in YEARS.findall(text)), default=0)
 
 
 def same_site(home: str, url: str) -> bool:

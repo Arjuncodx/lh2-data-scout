@@ -17,6 +17,7 @@ LEASE_SECONDS = 300
 REFRESH_DAYS = 7
 SYNC_LOCK = 20261230  # Any fixed number works; every sync uses the same one.
 RUN_LOCK = 20261231
+CHAT_LOCK = 20261232
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS companies (
@@ -109,6 +110,15 @@ CREATE TABLE IF NOT EXISTS facts (
     struck text NOT NULL DEFAULT '',
     PRIMARY KEY (verdict_id, number)
 );
+
+-- Where a company and the people in its data are, for the list of laws. Each with its quote.
+CREATE TABLE IF NOT EXISTS places (
+    verdict_id bigint PRIMARY KEY REFERENCES verdicts ON DELETE CASCADE,
+    found jsonb NOT NULL
+);
+
+-- Only the moment of each question in the chat, to limit them. The words are never saved.
+CREATE TABLE IF NOT EXISTS questions (asked_at timestamptz NOT NULL DEFAULT now());
 """
 
 READY = (
@@ -421,6 +431,42 @@ def read_sources(conn: psycopg.Connection, job_id: int) -> list[dict]:
             "FROM signals WHERE job_id = %s ORDER BY id",
             (job_id,),
         ).fetchall()
+
+
+def read_texts(conn: psycopg.Connection, job_id: int) -> list[dict]:
+    """Every page that could be read, for the chat."""
+    with conn.cursor(row_factory=dict_row) as cursor:
+        return cursor.execute(
+            "SELECT kind, url, text FROM signals WHERE job_id = %s AND status = 'ok' ORDER BY id",
+            (job_id,),
+        ).fetchall()
+
+
+def read_places(conn: psycopg.Connection, verdict_id: int) -> dict | None:
+    row = conn.execute("SELECT found FROM places WHERE verdict_id = %s", (verdict_id,)).fetchone()
+    return row[0] if row else None
+
+
+def save_places(conn: psycopg.Connection, verdict_id: int, found: dict) -> None:
+    conn.execute(
+        "INSERT INTO places VALUES (%s, %s) ON CONFLICT (verdict_id) DO NOTHING",
+        (verdict_id, Jsonb(found)),
+    )
+
+
+def may_ask(conn: psycopg.Connection, per_minute: int, per_day: int) -> bool:
+    """Counts a question for the chat, unless too many were asked. Anybody can use that page."""
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (CHAT_LOCK,))
+        conn.execute("DELETE FROM questions WHERE asked_at < now() - interval '1 day'")
+        minute, day = conn.execute(
+            "SELECT count(*) FILTER (WHERE asked_at > now() - interval '1 minute'), count(*) "
+            "FROM questions"
+        ).fetchone()
+        if minute >= per_minute or day >= per_day:
+            return False
+        conn.execute("INSERT INTO questions DEFAULT VALUES")
+    return True
 
 
 def read_picture(conn: psycopg.Connection, company_id: int) -> bytes | None:

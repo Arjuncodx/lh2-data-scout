@@ -8,3 +8,5 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 hosting-test-output/
+web/node_modules/
+app/built/

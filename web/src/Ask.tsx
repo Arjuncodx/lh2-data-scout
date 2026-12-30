@@ -1,0 +1,33 @@
+import { useState } from 'react';
+import { Chat } from './Chat';
+import { Footer, Header } from './shared';
+import type { AskData } from './types';
+
+export function Ask({ data }: { data: AskData }) {
+  const [first] = useState(() => {
+    const question = sessionStorage.getItem('question') ?? '';
+    sessionStorage.removeItem('question');
+    return question;
+  });
+  const start = data.company
+    ? data.first_questions
+    : [
+        ...data.companies.slice(0, 5).map((company) => company.name),
+        'Who could license medical data?',
+        'Which laws matter if a US company sends health data to India?',
+      ];
+  return (
+    <>
+      <Header current="/ask" />
+      <main id="main" className="talk">
+        <h1>{data.company ? `Ask about ${data.company.name}` : 'Ask the files'}</h1>
+        <p className="lead">
+          Type a company name to see what we found, then keep asking. Every sentence comes with the quote it rests on. If
+          the saved pages do not say it, the chat says so.
+        </p>
+        <Chat company={data.company} buyers={data.buyers} start={start} first={first} />
+      </main>
+      <Footer />
+    </>
+  );
+}

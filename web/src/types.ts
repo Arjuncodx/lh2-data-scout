@@ -1,0 +1,162 @@
+export type Pen = 'for' | 'open' | 'against' | 'none';
+
+export interface Company {
+  id: number;
+  name: string;
+  domain: string | null;
+  status: string;
+  verdict: string | null;
+  evidence_score: number | null;
+  what_they_have: string;
+  recommendation: string;
+  follow_up_question: string;
+}
+
+export interface Fact {
+  number: number;
+  direction: 'for' | 'against';
+  claim: string;
+  quote: string;
+  kind_name: string;
+  strength_name: string;
+  asset_name: string;
+  site: string;
+  date: string;
+  link: string;
+  before: string;
+  after: string;
+  was: string;
+  counted?: boolean;
+  struck: string;
+}
+
+export interface Question {
+  key: string;
+  name: string;
+  mark: Pen;
+  answer: string;
+  points: number;
+  weight: number;
+  filled: number;
+  sides: ['for' | 'against', Fact[]][];
+  is_gap: boolean;
+}
+
+export interface Dossier {
+  verdict: { word: string; mark: Pen; means: string };
+  is_pass: boolean;
+  score: number;
+  checked: string;
+  note: string;
+  asset: string | null;
+  corrected: string;
+  unconfirmed: string[];
+  revised: boolean;
+  judgment: {
+    what_they_have?: string;
+    who_can_license_it: string;
+    recommendation: string;
+    follow_up_question: string;
+    reasons: { text: string; facts: number[] }[];
+    ai_training: { answer: string; facts: number[] };
+    would_change_my_mind: string[];
+    data_assets: { name: string; owner: string; facts: number[] }[];
+    environment?: { answer: string; reason: string; facts: number[] };
+  };
+  training: [Pen, string];
+  owners: Record<string, string>;
+  questions: Question[];
+  environment_facts: Fact[];
+  struck: Fact[];
+  dropped: { reason: string; quote: string }[];
+  extracted: number;
+  used: number;
+  sources: { kind_name: string; url: string; status: string; status_name: string; detail: string; when: string }[];
+  read: number;
+  models: { judge: string; challenger?: string; reader?: string };
+  has_picture: boolean;
+  brief: string;
+}
+
+export interface Place {
+  value: string;
+  quote: string;
+  url: string;
+}
+
+export interface Rule {
+  key: string;
+  law: string;
+  place: string;
+  effect: 'stop' | 'contract' | 'check';
+  meaning: string;
+  ask: string;
+  link: string;
+  because: string[];
+}
+
+export interface Laws {
+  places: { company: Place | null; people: Place[]; kinds: Place[] };
+  summary: string;
+  buyers: Record<string, string>;
+  rules: Record<string, Rule[]>;
+  read_on: string;
+}
+
+export interface Reply {
+  kind: 'insights' | 'answer' | 'busy' | 'not ready';
+  company: Company | null;
+  sentences?: { text: string; quote: string; ours: boolean; place: string; link: string }[];
+  next_questions?: string[];
+  laws?: { goes_to: string; rules: Rule[] };
+}
+
+export interface Proof {
+  quote: string;
+  says: string;
+  link: string;
+  place: string;
+  direction: 'for' | 'against';
+  strength: string;
+}
+
+export interface Score {
+  score: number | null;
+  mark: Pen;
+  answer: string;
+  proof: Proof[];
+}
+
+export interface Metric {
+  name: string;
+  means: string;
+}
+
+export interface HomeData {
+  page: 'home';
+  companies: Company[];
+  message: string | null;
+  last_run: string;
+}
+export interface CompanyData {
+  page: 'company';
+  company: Company;
+  dossier: Dossier | null;
+  laws: Laws | null;
+  working: boolean;
+}
+export interface AskData {
+  page: 'ask';
+  companies: Company[];
+  company: Company | null;
+  first_questions: string[];
+  longest: number;
+  buyers: Record<string, string>;
+}
+export interface ScoresData {
+  page: 'scores';
+  companies: (Company & { scores: Record<string, Score> })[];
+  metrics: Record<string, Metric>;
+  ready: Metric[];
+}
+export type PageData = HomeData | CompanyData | AskData | ScoresData;

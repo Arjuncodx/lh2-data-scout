@@ -28,12 +28,19 @@ QUESTIONS = {
     "compliance": "Safe and lawful to share",
     "timing": "A reason to call now",
 }
+MEANINGS = {
+    "data": "The company holds records that nobody can simply download.",
+    "rights": "A contract, a filing or an official page shows that it may license them.",
+    "scarcity": "The same data is hard to find or to make somewhere else.",
+    "compliance": "The way it shares data protects people and follows the law.",
+    "timing": "Something happened lately that makes a call welcome now.",
+}
 STRENGTHS = {"strong": "Direct proof", "moderate": "Supporting proof", "weak": "Weak hint"}
 KINDS = {
     "website": "Website",
     "privacy": "Privacy notice",
     "terms": "Contract or terms",
-    "filing": "SEC filing",
+    "filing": "Company filing",
     "jobs": "Job post",
     "news": "News",
 }
@@ -133,17 +140,21 @@ def dossier(result: dict, facts: list[dict], signals: list[dict]) -> dict:
     }
 
 
-def show_question(key: str, part: dict, facts: list[dict], sides: tuple, is_gap: bool) -> dict:
+def sum_up(part: dict, facts: list[dict]) -> tuple[str, str]:
+    """The pen for one question, and the answer in words."""
     supports, opposes = part["supports"], part["opposes"]
-    mine = [fact for fact in facts if fact["question"] == key]
     if not supports + opposes:
-        mark, answer = "none", "Only proof about other data" if mine else "No public proof"
-    elif supports and opposes and min(supports, opposes) * 2 > max(supports, opposes):
-        mark, answer = "open", "The evidence disagrees"
-    elif supports > opposes:
-        mark, answer = "for", "Speaks for a deal"
-    else:
-        mark, answer = "against", "Speaks against a deal"
+        return "none", "Only proof about other data" if facts else "No public proof"
+    if supports and opposes and min(supports, opposes) * 2 > max(supports, opposes):
+        return "open", "The evidence disagrees"
+    if supports > opposes:
+        return "for", "Speaks for a deal"
+    return "against", "Speaks against a deal"
+
+
+def show_question(key: str, part: dict, facts: list[dict], sides: tuple, is_gap: bool) -> dict:
+    mine = [fact for fact in facts if fact["question"] == key]
+    mark, answer = sum_up(part, mine)
     return {
         "key": key,
         "name": QUESTIONS[key],
@@ -159,7 +170,8 @@ def show_question(key: str, part: dict, facts: list[dict], sides: tuple, is_gap:
 
 def show_fact(fact: dict, reworded: dict) -> dict:
     before, after = around(fact["text"], fact["quote"])
-    return fact | {
+    shown = {key: value for key, value in fact.items() if key != "text"}
+    return shown | {
         "kind_name": KINDS[fact["kind"]],
         "strength_name": STRENGTHS[fact["strength"]],
         "asset_name": ASSETS[fact["asset"]],

@@ -1,21 +1,41 @@
 """The web app: pages for people, addresses for programs, and the doors that start work."""
 
+import asyncio
+import json
 import logging
 import os
+from dataclasses import asdict
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import httpx
 import psycopg
 from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from app import access, report, sheet, store, sync, views, worker
+from app import (
+    access,
+    chat,
+    llm,
+    metrics,
+    passages,
+    report,
+    rules,
+    sheet,
+    store,
+    sync,
+    views,
+    worker,
+)
 
 JOBS_PER_RUN = 8  # Protects the free hosting and AI limits.
 SECONDS_BETWEEN_CLICKS = 120  # Anybody can press the button, so it works only this often.
+QUESTIONS_PER_MINUTE = 20  # The chat is open to anybody, and the AI calls are limited.
+QUESTIONS_PER_DAY = 400
+CHAT_SECONDS = 45
 MESSAGES = {
     "started": "The agent read the Sheet and is working on what is new. This page updates itself.",
     "nothing": "The agent read the Sheet. Everything in it is already checked.",
@@ -24,9 +44,9 @@ MESSAGES = {
 }
 HEADERS = {
     "Content-Security-Policy": (
-        "default-src 'none'; script-src 'self'; img-src 'self'; form-action 'self'; "
-        "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; "
-        "font-src https://fonts.gstatic.com; frame-ancestors 'none'; base-uri 'none'"
+        "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self' data:; "
+        "form-action 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+        "frame-ancestors 'none'; base-uri 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -35,6 +55,9 @@ HERE = Path(__file__).parent
 log = logging.getLogger(__name__)
 app = FastAPI(title="LH2 Data Scout", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=HERE / "static"))
+BUILT = HERE / "built"  # The React pages. "npm run build" in the folder web makes them.
+BUILT.mkdir(exist_ok=True)
+app.mount("/built", StaticFiles(directory=BUILT))
 templates = Jinja2Templates(directory=HERE / "templates")
 
 
@@ -42,6 +65,8 @@ templates = Jinja2Templates(directory=HERE / "templates")
 async def add_headers(request: Request, call_next) -> Response:
     response = await call_next(request)
     response.headers.update(HEADERS)
+    if request.url.path.startswith("/built/assets/"):  # Their names change with their content.
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
 
 
@@ -58,54 +83,65 @@ async def sheet_problem(_: Request, error: sheet.SheetError) -> JSONResponse:
     return JSONResponse({"ok": False, "error": str(error)}, status_code=502)
 
 
-@app.get("/", response_class=HTMLResponse)
-def show_companies(
-    request: Request, verdict: str = "", q: str = "", message: str = ""
-) -> HTMLResponse:
-    with store.connect() as conn:
-        everything = find_companies(conn)
-        runs = store.read_runs(conn, 1)
-    found = [company for company in everything if matches(company, verdict, 0, q)]
-    order = list(views.VERDICTS)
-    found.sort(
-        key=lambda company: (
-            order.index(company["verdict"]) if company["verdict"] else len(order),
-            -(company["evidence_score"] or 0),
-        )
-    )
+def show(request: Request, page: str, title: str, data: dict) -> HTMLResponse:
+    """One HTML page with its data inside, so that React can draw it without asking again."""
+    manifest = BUILT / ".vite" / "manifest.json"
+    files = json.loads(manifest.read_text())["src/main.tsx"] if manifest.exists() else {}
     return templates.TemplateResponse(
         request,
-        "companies.html",
-        {
-            "companies": found,
-            "total": len(everything),
-            "counts": {key: sum(c["verdict"] == key for c in everything) for key in order},
-            "verdicts": views.VERDICTS,
-            "verdict": verdict,
-            "q": q,
-            "message": MESSAGES.get(message),
-            "last_run": views.clock(runs[0]["started_at"]) if runs else "",
-            "working": any(c["status"] in ("Queued", "Researching") for c in everything),
-        },
+        "page.html",
+        {"title": title, "data": jsonable_encoder(data | {"page": page}), "files": files},
     )
+
+
+@app.get("/", response_class=HTMLResponse)
+def show_companies(request: Request, message: str = "") -> HTMLResponse:
+    with store.connect() as conn:
+        companies = find_companies(conn)
+        runs = store.read_runs(conn, 1)
+    data = {
+        "companies": companies,
+        "message": MESSAGES.get(message),
+        "last_run": views.clock(runs[0]["started_at"]) if runs else "",
+    }
+    return show(request, "home", "LH2 Data Scout", data)
 
 
 @app.get("/company/{company_id}", response_class=HTMLResponse)
 def show_company(request: Request, company_id: int) -> HTMLResponse:
     with store.connect() as conn:
+        make_ready(conn)
         result, facts, sources = find_company(conn, company_id)
         pages = store.read_pages_of_facts(conn, result["verdict_id"] or 0)
+        places = store.read_places(conn, result["verdict_id"] or 0)
     for fact in facts:
         fact["text"] = pages[fact["number"]]
-    return templates.TemplateResponse(
-        request,
-        "company.html",
-        {
-            "company": views.company_line(result),
-            "d": views.dossier(result, facts, sources) if result["verdict_id"] else None,
-            "working": result["status"] in ("queued", "running"),
-        },
-    )
+    company = views.company_line(result)
+    data = {
+        "company": company,
+        "dossier": views.dossier(result, facts, sources) if result["verdict_id"] else None,
+        "laws": laws(places) if places else None,
+        "working": result["status"] in ("queued", "running"),
+    }
+    word = views.VERDICTS[result["verdict"]]["word"] if result["verdict"] else company["status"]
+    return show(request, "company", f"{company['name']}: {word} | LH2 Data Scout", data)
+
+
+def laws(places: dict) -> dict:
+    return {
+        "places": places,
+        "summary": rules.describe(places),
+        "buyers": rules.BUYERS,
+        "rules": rules.for_every_buyer(places),
+        "read_on": rules.READ_ON,
+    }
+
+
+def make_ready(conn: psycopg.Connection) -> None:
+    """New tables after a deployment, once for each process."""
+    if not getattr(app.state, "ready", False):
+        store.prepare(conn)
+        app.state.ready = True
 
 
 @app.get("/company/{company_id}/home.jpg")
@@ -134,6 +170,161 @@ def run_now(request: Request) -> RedirectResponse:
             log.warning("run %s: %s", run_id, error)
             message = "sheet"
     return RedirectResponse(f"/?message={message}", status_code=303)
+
+
+@app.get("/scores", response_class=HTMLResponse)
+def show_scores(request: Request) -> HTMLResponse:
+    """The scorecard: every finished company against the same questions."""
+    with store.connect() as conn:
+        results = {r["company_id"]: r for r in store.read_results(conn) if r["verdict_id"]}
+        facts = store.read_facts(conn, [r["verdict_id"] for r in results.values()])
+    data = {
+        "companies": [
+            views.company_line(r)
+            | {"scores": metrics.our_scores(r, facts.get(r["verdict_id"], []))}
+            for r in results.values()
+        ],
+        "metrics": {
+            key: {"name": name, "means": views.MEANINGS[key]}
+            for key, name in views.QUESTIONS.items()
+        },
+        "ready": metrics.READY,
+    }
+    return show(request, "scores", "Scorecard | LH2 Data Scout", data)
+
+
+@app.get("/ask", response_class=HTMLResponse)
+def show_chat(request: Request, company: int | None = None) -> HTMLResponse:
+    """The chat. A link from a company page starts it with that company."""
+    with store.connect() as conn:
+        companies = find_companies(conn)
+    data = {
+        "companies": [c for c in companies if c["verdict"]],
+        "company": next((c for c in companies if c["id"] == company), None),
+        "first_questions": chat.FIRST_QUESTIONS,
+        "longest": chat.MAX_QUESTION,
+        "buyers": rules.BUYERS,
+    }
+    return show(request, "ask", "Ask about a company | LH2 Data Scout", data)
+
+
+def from_our_page(request: Request) -> None:
+    if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+        raise HTTPException(403, "Only our own page can do this")
+
+
+@app.post("/api/ask", dependencies=[Depends(from_our_page)])
+def answer_question(
+    question: Annotated[str, Body(min_length=1, max_length=chat.MAX_QUESTION)],
+    company: Annotated[int | None, Body()] = None,
+    buyer: Annotated[Literal["IN", "US", "EU", "GB", "CN"], Body()] = "IN",
+    earlier: Annotated[list[str] | None, Body(max_length=20)] = None,
+) -> dict:
+    """One answer of the chat."""
+    with store.connect() as conn:
+        make_ready(conn)
+        results = list({r["company_id"]: r for r in store.read_results(conn)}.values())
+        named = chat.find_company(question, results)
+        result = named or next((r for r in results if r["company_id"] == company), None)
+        view = {"company": views.company_line(result) if result else None}
+        if result and not result["verdict_id"]:
+            return view | {"kind": "not ready"}
+        if named and chat.is_only_a_name(question, named):
+            return view | {"kind": "insights", "next_questions": chat.FIRST_QUESTIONS}
+        if not store.may_ask(conn, QUESTIONS_PER_MINUTE, QUESTIONS_PER_DAY):
+            return view | {"kind": "busy"}
+    about_law = bool(rules.LEGAL.search(question))
+    if result:
+        # Outside the block above: this can take a while, and only once for each verdict.
+        places = worker.find_places(result["company_id"]) if about_law else None
+        with store.connect() as conn:
+            facts = store.read_facts(conn, [result["verdict_id"]])[result["verdict_id"]]
+            pages = store.read_texts(conn, result["job_id"])
+        buyer = rules.buyer_in(question, places, buyer)
+        if places:
+            # The list of laws comes from code, so no AI can forget one of them.
+            view["laws"] = {
+                "goes_to": rules.BUYERS[buyer],
+                "rules": [asdict(rule) for rule in rules.check(places, buyer)],
+            }
+        sources = chat.company_sources(question, result, facts, pages, places, buyer)
+    else:
+        sources = chat.overview_sources(results)
+        if about_law:
+            buyer = rules.buyer_in(question, None, buyer)
+            sources += chat.law_sources(rules.all_rules(buyer), buyer)
+    if not sources:
+        return view | {"kind": "answer", "sentences": [], "next_questions": []}
+    about = result["name"] if result else "all researched companies"
+    try:
+        sentences, ideas = asyncio.run(
+            asyncio.wait_for(chat.answer(question, about, sources, earlier or []), CHAT_SECONDS)
+        )
+    except (llm.LLMUnavailable, TimeoutError):
+        if "laws" not in view:
+            return view | {"kind": "busy"}
+        sentences, ideas = [], []
+    return view | {
+        "kind": "answer",
+        "sentences": [show_sentence(sentence) for sentence in sentences],
+        "next_questions": ideas or chat.FIRST_QUESTIONS,
+    }
+
+
+@app.post("/api/metric", dependencies=[Depends(from_our_page)])
+def measure_company(
+    company: Annotated[int, Body()],
+    name: Annotated[str, Body(min_length=3, max_length=metrics.MAX_NAME)],
+    means: Annotated[str, Body(max_length=metrics.MAX_MEANING)] = "",
+) -> dict:
+    """One company against a metric that a visitor made. Nothing about it is saved."""
+    with store.connect() as conn:
+        make_ready(conn)
+        result, facts, _ = find_company(conn, company)
+        if not result["verdict_id"]:
+            raise HTTPException(404, "The research of this company is not finished")
+        if not store.may_ask(conn, QUESTIONS_PER_MINUTE, QUESTIONS_PER_DAY):
+            raise HTTPException(429, "Too many questions at the moment")
+        pages = store.read_texts(conn, result["job_id"])
+    sources = [
+        passages.Source(fact["kind"], fact["url"], fact["quote"])
+        for fact in facts
+        if not fact["struck"]
+    ] + passages.best_passages(f"{name} {means}", pages)
+    try:
+        return asyncio.run(
+            asyncio.wait_for(metrics.measure(result["name"], name, means, sources), CHAT_SECONDS)
+        )
+    except (llm.LLMUnavailable, TimeoutError) as error:
+        raise HTTPException(503, "The free AI limit is reached") from error
+
+
+def show_sentence(sentence: dict) -> dict:
+    source, quote = sentence["source"], sentence["quote"]
+    return {
+        "text": sentence["text"],
+        "quote": quote,
+        "ours": source.ours,
+        "place": source.label if source.ours else views.KINDS[source.label],
+        "link": source.url if source.ours else views.link_to_quote(source.url, quote),
+    }
+
+
+@app.post("/api/companies/{company_id}/laws", dependencies=[Depends(from_our_page)])
+def check_laws(company_id: int) -> dict:
+    """The laws to look at. Uses an AI the first time, and the saved answer after that."""
+    with store.connect() as conn:
+        make_ready(conn)
+        result, _, _ = find_company(conn, company_id)
+        if not result["verdict_id"]:
+            raise HTTPException(404, "The research of this company is not finished")
+        saved = store.read_places(conn, result["verdict_id"])
+        if not saved and not store.may_ask(conn, QUESTIONS_PER_MINUTE, QUESTIONS_PER_DAY):
+            raise HTTPException(429, "Too many questions at the moment")
+    places = saved or worker.find_places(company_id)
+    if places is None:
+        raise HTTPException(503, "The free AI limit is reached")
+    return laws(places)
 
 
 @app.get("/api/health")

@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 import psycopg
 
-from app import collect, extract, judge, llm, lookup, report, score, sheet, store, sync
+from app import collect, extract, judge, llm, lookup, report, rules, score, sheet, store, sync
 from app.evidence import Signal
 
 BUDGET_SECONDS = 240  # Vercel stops a request after 300 seconds; the rest is for the Sheet.
@@ -17,6 +17,7 @@ RULES = (
     f"{extract.SYSTEM}{extract.RIGHTS_RULES}{judge.SYSTEM}{judge.CHALLENGE}"
     f"{score.WEIGHTS}{score.SOURCE}"
 )
+PLACES_SECONDS = 40
 AI_WAIT_MINUTES = (20, 120)  # Free limits often come back earlier than the service says.
 log = logging.getLogger(__name__)
 one_at_a_time = threading.Lock()  # Two browsers do not fit in the memory of one container.
@@ -36,6 +37,8 @@ def work_once(run_id: int | None = None) -> dict:
             show_in_sheet(conn, job.company_id)
         # The research takes minutes, so the database connection is not kept open for it.
         state = research(job, BUDGET_SECONDS - (time.monotonic() - started))
+        if state == "done" and time.monotonic() - started < BUDGET_SECONDS - PLACES_SECONDS:
+            find_places(job.company_id)
         with store.connect() as conn:
             show_in_sheet(conn, job.company_id)
             sync.show_history(conn)
@@ -44,6 +47,27 @@ def work_once(run_id: int | None = None) -> dict:
             return {"state": state, "company": name, "more": more}
     finally:
         one_at_a_time.release()
+
+
+def find_places(company_id: int) -> dict | None:
+    """The facts behind the list of laws. An extra: the verdict is already saved without them."""
+    with store.connect() as conn:
+        result = store.read_results(conn, company_id)[0]
+        if not result["verdict_id"]:
+            return None
+        if found := store.read_places(conn, result["verdict_id"]):
+            return found
+        facts = store.read_facts(conn, [result["verdict_id"]])[result["verdict_id"]]
+        pages = store.read_texts(conn, result["job_id"])
+    try:
+        found = asyncio.run(
+            asyncio.wait_for(rules.find_places(result["name"], facts, pages), PLACES_SECONDS)
+        )
+    except (llm.LLMUnavailable, TimeoutError):
+        return None  # The company page asks again when somebody opens it.
+    with store.connect() as conn:
+        store.save_places(conn, result["verdict_id"], found)
+    return found
 
 
 def research(job: store.Job, seconds: float) -> str:

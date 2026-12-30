@@ -11,7 +11,7 @@ from playwright.async_api import async_playwright
 
 from app import feeds, filings, llm, research
 from app.evidence import Signal, mentions
-from app.pages import BOT_NAME, SiteReader, same_site
+from app.pages import BOT_NAME, MAX_REPORT_BYTES, SiteReader, same_site
 from app.safety import SafeProxy
 
 SITE_SECONDS = 110
@@ -36,7 +36,9 @@ class Findings:
 @contextlib.asynccontextmanager
 async def safe_client(proxy_url: str) -> AsyncIterator[httpx.AsyncClient]:
     async def limit_size(response: httpx.Response) -> None:
-        if int(response.headers.get("content-length") or 0) > MAX_BYTES:
+        is_pdf = "pdf" in response.headers.get("content-type", "")
+        most = MAX_REPORT_BYTES if is_pdf else MAX_BYTES
+        if int(response.headers.get("content-length") or 0) > most:
             raise TooLarge("the answer is too large")
 
     # Some public services ask bots for a contact. It is a setting, so it is never in the code.
@@ -60,7 +62,7 @@ async def collect(name: str, domain: str) -> Findings:
         filing = asyncio.create_task(
             within(FEED_SECONDS, filings.read_filings(client, name), NO_FILINGS)
         )
-        findings, reader = await read_web(client, proxy.url, name, domain, headlines)
+        findings, reader = await read_web(client, proxy.url, name, domain, headlines, filing)
         # The site comes first, because it links to the company's own job board.
         addresses = [*reader.links, *reader.embeds] if reader else []
         findings.signals += await within(
@@ -76,7 +78,12 @@ async def collect(name: str, domain: str) -> Findings:
 
 
 async def read_web(
-    client: httpx.AsyncClient, proxy_url: str, name: str, domain: str, headlines: asyncio.Task
+    client: httpx.AsyncClient,
+    proxy_url: str,
+    name: str,
+    domain: str,
+    headlines: asyncio.Task,
+    filing: asyncio.Task,
 ) -> tuple[Findings, SiteReader | None]:
     """The website and the news, in two rounds. Whatever is finished in time is kept."""
     findings, reader = Findings(), None
@@ -97,7 +104,7 @@ async def read_web(
                     SiteReader(browser, client, proxy_url) as r,
                 ):
                     reader = r
-                    await research_site(reader, findings, name, domain, headlines)
+                    await research_site(reader, findings, name, domain, headlines, filing)
             finally:
                 await browser.close()
     except llm.LLMUnavailable:
@@ -114,13 +121,20 @@ async def read_web(
 
 
 async def research_site(
-    reader: SiteReader, findings: Findings, name: str, domain: str, headlines: asyncio.Task
+    reader: SiteReader,
+    findings: Findings,
+    name: str,
+    domain: str,
+    headlines: asyncio.Task,
+    filing: asyncio.Task,
 ) -> None:
     home = await reader.read_home(domain)
     if home.status == "ok":
         await asyncio.gather(reader.add_sitemap(home.url), reader.add_stories(home.url))
         findings.identity, pages, guesses = await research.plan_first(name, home, reader.links)
-        await reader.read_all(pages + guesses)
+        await asyncio.gather(
+            reader.read_all(pages + guesses), read_annual_report(reader, home.url, filing)
+        )
         reader.forget_missing(guesses)
     known = findings.identity or f"the company whose website is {domain}"
     links = reader.links if home.status == "ok" else {}
@@ -128,6 +142,12 @@ async def research_site(
     pages, news = await research.plan_deeper(name, known, reader.signals, links, found)
     await reader.read_all(pages + [("news", item.url) for item in news])
     add_headlines(reader.signals, news)
+
+
+async def read_annual_report(reader: SiteReader, home: str, filing: asyncio.Task) -> None:
+    """A company that is not on a US stock exchange can have a report on its own website."""
+    if not any(signal.status == "ok" for signal in await filing):
+        await reader.read_annual_report(home)
 
 
 def refuse_other_companies(signals: list[Signal], name: str, domain: str) -> None:

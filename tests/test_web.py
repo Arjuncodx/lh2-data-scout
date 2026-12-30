@@ -1,11 +1,13 @@
 """The web pages and the addresses for programs, on a real database."""
 
+import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main, sheet, store, views, worker
+from app import llm, main, sheet, store, views, worker
 from app.sync import run_sync
 from tests.conftest import HOLDS, OWNS
 
@@ -25,24 +27,34 @@ def client(database, fake_sheet, web, clever_ai):
     return TestClient(main.app, follow_redirects=False)
 
 
+def data_of(client, address):
+    """The data inside a page, which React draws."""
+    page = client.get(address).text
+    return json.loads(re.search(r'id="data">(.*?)</script>', page, re.DOTALL)[1])
+
+
 def test_the_dossier_shows_every_quote_with_its_link_and_page(client):
-    page = client.get("/company/1").text
-    assert "Pursue" in page and "46" in page
-    assert page.count(HOLDS) >= 2  # Alone, and inside the saved page.
-    assert OWNS in page and 'href="https://acme.com/terms#:~:text=We%20license' in page
-    assert "Goodbye." in page
+    assert "<title>Acme: Pursue |" in client.get("/company/1").text
+    dossier = data_of(client, "/company/1")["dossier"]
+    assert dossier["verdict"]["word"] == "Pursue" and dossier["score"] == 46
+    facts = [f for q in dossier["questions"] for _, side in q["sides"] for f in side]
+    assert [fact["quote"] for fact in facts] == [HOLDS, OWNS]
+    assert facts[1]["link"].startswith("https://acme.com/terms#:~:text=We%20license")
+    assert "Goodbye." in facts[0]["after"]
+    assert "text" not in facts[0]  # The whole page would make this one slow.
     assert client.get("/company/1/home.jpg").content == b"jpeg"
 
 
 def test_text_from_a_website_can_never_run_in_our_page(client):
     answer = client.get("/company/1")
-    assert EVIL not in answer.text and "&lt;script&gt;alert(1)" in answer.text
+    assert EVIL not in answer.text and "\\u003cscript\\u003ealert(1)" in answer.text
     assert "script-src 'self';" in answer.headers["content-security-policy"]
 
 
 def test_companies_without_an_answer_have_a_page_too(client):
-    assert "does not guess" in client.get("/company/2").text
-    assert "Queued" in client.get("/company/3").text
+    assert data_of(client, "/company/2")["dossier"]["judgment"] == {}
+    later = data_of(client, "/company/3")
+    assert later["dossier"] is None and later["working"] and later["company"]["status"] == "Queued"
     assert client.get("/company/99").status_code == 404
 
 
@@ -53,8 +65,7 @@ def test_the_same_filters_work_for_people_and_programs(client):
     assert names("") == ["Acme", "Dead", "Later"]
     assert names("verdict=PURSUE&min_confidence=0.4&q=recordings") == ["Acme"]
     assert names("min_confidence=0.9") == []
-    page = client.get("/?verdict=PURSUE").text
-    assert "Acme" in page and "Dead" not in page
+    assert [c["name"] for c in data_of(client, "/")["companies"]] == names("")
 
 
 def test_programs_get_the_full_evidence_but_no_page_text(client):
@@ -114,5 +125,82 @@ def test_an_address_we_refused_is_not_a_link(client, database):
         "INSERT INTO signals (job_id, kind, url, status, text, detail, source) "
         "SELECT job_id, 'privacy', 'http://192.168.1.1/', 'failed', '', '', '' FROM signals LIMIT 1"
     )
-    page = client.get("/company/1").text
-    assert "http://192.168.1.1/" in page and 'href="http://192.168.1.1/' not in page
+    refused = data_of(client, "/company/1")["dossier"]["sources"][-1]
+    assert refused["url"] == "http://192.168.1.1/" and refused["status"] != "ok"
+
+
+def ask(client, question, **more):
+    return client.post("/api/ask", json={"question": question} | more)
+
+
+def test_the_chat_gives_the_verdict_for_a_name_without_asking_an_ai(client, clever_ai):
+    before = len(clever_ai.asked)
+    reply = ask(client, "tell me about acme").json()
+    assert reply["kind"] == "insights" and reply["company"]["verdict"] == "PURSUE"
+    assert ask(client, "Later").json()["kind"] == "not ready"
+    assert ask(client, "Dead").json()["company"]["what_they_have"] == ""
+    assert len(clever_ai.asked) == before
+
+
+def test_the_chat_remembers_the_company_and_shows_the_quote(client, clever_ai):
+    clever_ai.answers["Reply"] = {
+        "sentences": [{"source": 1, "quote": OWNS, "text": "It licenses recordings."}],
+        "next_questions": ["What else?"],
+    }
+    clever_ai.answers["Objections"] = {"wrong": []}
+    reply = ask(client, "Does it license data?", company=1, earlier=["acme"]).json()
+    (sentence,) = reply["sentences"]
+    assert sentence["quote"] == OWNS and sentence["place"] == "Contract or terms"
+    assert sentence["link"].startswith("https://acme.com/terms#:~:text=")
+    assert reply["company"]["name"] == "Acme" and reply["next_questions"] == ["What else?"]
+    clever_ai.answers["Objections"] = {"wrong": [0]}
+    assert ask(client, "Does it license data?", company=1).json()["sentences"] == []
+
+
+def test_the_chat_is_limited_and_only_for_our_own_page(client, clever_ai, monkeypatch):
+    clever_ai.answers["Reply"] = {"sentences": [], "next_questions": []}
+    monkeypatch.setattr(main, "QUESTIONS_PER_MINUTE", 1)
+    assert ask(client, "Who is the chef?", company=1).json()["kind"] == "answer"
+    assert ask(client, "Who is the chef?", company=1).json()["kind"] == "busy"
+    assert ask(client, "x" * 400).status_code == 422
+    other = {"sec-fetch-site": "cross-site"}
+    for address in ("/api/ask", "/api/metric", "/api/companies/1/laws"):
+        assert client.post(address, json={"question": "a"}, headers=other).status_code == 403
+    assert data_of(client, "/ask?company=1")["company"]["name"] == "Acme"
+
+
+def test_the_laws_are_found_once_and_then_saved(client, clever_ai, database):
+    database.execute("DELETE FROM places")
+    clever_ai.answers["Found"] = {
+        "company": {"country": "US", "source": 0, "quote": OWNS},
+        "people": [{"country": "IN", "source": 0, "quote": "words that no page has at all"}],
+        "kinds": [{"kind": "health", "source": 0, "quote": OWNS}],
+    }
+    laws = client.post("/api/companies/1/laws").json()
+    assert laws["places"]["company"]["value"] == "US" and laws["places"]["people"] == []
+    assert laws["rules"]["CN"][0]["effect"] == "stop"
+    before = len(clever_ai.asked)
+    assert client.post("/api/companies/1/laws").json() == laws
+    assert data_of(client, "/company/1")["laws"] == laws and len(clever_ai.asked) == before
+    assert client.post("/api/companies/3/laws").status_code == 404
+    # Even if every AI is busy, the chat shows this list, because code makes it.
+    clever_ai.answers["Reply"] = llm.LLMUnavailable("busy")
+    reply = ask(client, "Which laws matter in China?", company=1).json()
+    assert reply["sentences"] == [] and reply["laws"]["goes_to"] == "China"
+    assert reply["laws"]["rules"] == laws["rules"]["CN"]
+
+
+def test_the_scorecard_shows_the_quote_behind_each_number(client, clever_ai):
+    acme = data_of(client, "/scores")["companies"][0]["scores"]
+    assert acme["data"]["score"] > 0 and acme["data"]["proof"][0]["quote"] == HOLDS
+    assert acme["timing"]["score"] is None and acme["timing"]["answer"] == "No public proof"
+    clever_ai.answers["Search"] = {
+        "proof": [
+            {"source": 0, "quote": OWNS, "direction": "for", "strength": "strong", "says": "Yes."},
+            {"source": 0, "quote": "we invented this quote", "direction": "against",
+             "strength": "strong", "says": "No."},
+        ]
+    }  # fmt: skip
+    metric = {"company": 1, "name": "Partnership", "means": "It shares data."}
+    answer = client.post("/api/metric", json=metric).json()
+    assert answer["score"] == 10 and [p["quote"] for p in answer["proof"]] == [OWNS]
