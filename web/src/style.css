@@ -35,6 +35,8 @@ a:hover { text-decoration-thickness: 2px; }
 img { display: block; max-width: 100%; }
 blockquote, .quoted, .saved { font-family: var(--quote); font-size: 1.1875rem; line-height: 1.5; overflow-wrap: anywhere; }
 .quoted { quotes: none; }
+#root { min-height: 100dvh; display: flex; flex-direction: column; }
+#root > main { flex: 1; width: 100%; }
 main > section { padding: clamp(2.5rem, 6vw, 5rem) var(--edge) 0; }
 
 /* The pen */
@@ -206,10 +208,15 @@ table { border-collapse: collapse; width: 100%; }
 .address { overflow-wrap: anywhere; }
 
 /* The chat */
-.talk { max-width: 60rem; padding: clamp(2rem, 5vw, 4rem) var(--edge) 0; }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 1.4rem .9rem; margin-bottom: 1.5rem; }
+.shelf button { position: relative; margin-top: .7rem; padding: .9rem 1rem 2.2rem; background: var(--file); color: var(--ink); border-radius: 0 6px 0 0; text-align: left; font-size: 1.25rem; font-weight: 750; line-height: 1.15; letter-spacing: -.02em; filter: drop-shadow(0 -1.5px 0 var(--rim)); transition: transform .22s cubic-bezier(.2, .8, .3, 1); }
+.shelf button::before { content: ''; position: absolute; left: 0; bottom: calc(100% - 1px); width: 45%; height: .7rem; background: var(--file); clip-path: polygon(0 0, calc(100% - .5rem) 0, 100% 100%, 0 100%); border-radius: 6px 0 0; }
+.shelf button:hover { background: var(--file); transform: translateY(-.4rem); }
+.shelf span { display: block; font-size: .9375rem; font-weight: 500; letter-spacing: 0; margin-top: .2rem; }
+.talk { max-width: 76rem; padding: clamp(2rem, 5vw, 4rem) var(--edge) 0; }
 .talk h1 { font-size: clamp(2.6rem, 6vw, 4.75rem); }
 .talk > .lead { margin: 1.25rem 0 2rem; }
-.turns > li { margin-bottom: 2.25rem; }
+.turns > li { margin-bottom: 2.25rem; max-width: 56rem; }
 .asked { font-weight: 750; font-size: 1.5rem; line-height: 1.2; letter-spacing: -.02em; margin-bottom: .9rem; }
 .reading::after { content: ''; display: block; width: 14rem; height: .8rem; margin-top: .6rem; background: var(--butter); transform-origin: left; animation: draw 1.6s ease-in-out infinite; }
 @keyframes draw { from { transform: scaleX(0); } 70%, to { transform: scaleX(1); } }

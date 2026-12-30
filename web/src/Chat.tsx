@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { RuleList } from './LawCheck';
-import { Outside, VERDICTS, post } from './shared';
+import { Outside, VERDICTS, lookOf, post } from './shared';
 import type { Company, Reply } from './types';
 
 interface Turn {
@@ -14,9 +14,10 @@ interface Props {
   buyers: Record<string, string>;
   start: string[];
   first?: string;
+  folders?: Company[];
 }
 
-export function Chat({ company, buyers, start, first = '' }: Props) {
+export function Chat({ company, buyers, start, first = '', folders = [] }: Props) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [about, setAbout] = useState(company);
   const [buyer, setBuyer] = useState('IN');
@@ -71,6 +72,16 @@ export function Chat({ company, buyers, start, first = '' }: Props) {
           </li>
         ))}
       </ol>
+      {folders.length > 0 && !turns.length && (
+        <div className="shelf">
+          {folders.map((folder) => (
+            <button type="button" key={folder.id} className={lookOf(folder.verdict)} onClick={() => ask(folder.name)}>
+              {folder.name}
+              <span>{VERDICTS[folder.verdict!].word}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {ideas.length > 0 && !busy && (
         <div className="ideas">
           {ideas.map((idea) => (

@@ -61,6 +61,7 @@ def test_an_ai_limit_keeps_the_pages_and_costs_no_attempt(database, fake_sheet, 
 
 
 def test_unchanged_evidence_keeps_the_verdict_and_asks_no_ai(database, fake_sheet, web, clever_ai):
+    clever_ai.answers["Found"] = {"company": None, "people": [], "kinds": []}
     work(("Acme", "acme.com"), sheet=fake_sheet)
     clever_ai.asked.clear()
     database.execute("UPDATE jobs SET created_at = now() - interval '8 days'")

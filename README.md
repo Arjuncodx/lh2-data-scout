@@ -4,7 +4,7 @@
 
 It usually takes a few minutes. When the free AI limits are used up, the row says so and is finished on a later run.
 
-[Live app](https://lh2-data-scout.vercel.app) · [All results as data](https://lh2-data-scout.vercel.app/api/companies) · [Runs](https://github.com/Arjuncodx/lh2-data-scout/actions/workflows/pipeline.yml)
+[Live app](https://lh2-data-scout.vercel.app) · [Chat](https://lh2-data-scout.vercel.app/ask) · [Scorecard](https://lh2-data-scout.vercel.app/scores) · [All results as data](https://lh2-data-scout.vercel.app/api/companies) · [Runs](https://github.com/Arjuncodx/lh2-data-scout/actions/workflows/pipeline.yml)
 
 ![The dossier of one company: verdict, three sentences, a question to send, and the proof for five questions](docs/dossier.png)
 
@@ -57,7 +57,7 @@ flowchart TB
     Rules -- written by row ID --> Sheet
 ```
 
-1. **Collect.** An AI reads the home page and chooses which pages can answer the five questions, in two rounds. It reads contracts, privacy policies, product pages, job boards, news, and the company's own news feed if it announces one. For listed US companies it also reads the annual report and the event reports (8-K) of the last year, which often name the data, the price and the limits of a deal.
+1. **Collect.** An AI reads the home page and chooses which pages can answer the five questions, in two rounds. It reads contracts, privacy policies, product pages, job boards, news, and the company's own news feed if it announces one. For listed US companies it also reads the annual report and the event reports (8-K) of the last year, which often name the data, the price and the limits of a deal. Other listed companies, for example in India, must publish their annual report on their own website, so the agent looks for it there. It does not collect from the NSE or BSE websites, because the NSE forbids that and the BSE refuses bots.
 2. **Extract.** Contracts are read first, in their own step, so that long product pages do not push them aside. Every fact needs a word-for-word quote. For a contract sentence, the AI only names the kind of rule, for example "only for its own service". Code decides what each kind is worth, so the same rule always counts the same.
 3. **Check.** Code looks for each quote on the saved page. If a number or a "not" is different, the fact is refused.
 4. **Judge.** The judge sees the checked facts, not the web pages. This lowers the risk that a page gives it orders.
@@ -70,6 +70,15 @@ flowchart TB
 - **PURSUE needs more than permission.** Privacy policies often say "we may use de-identified data for any purpose". That alone does not show that anybody else can get the data, so the answer stays EXPLORE.
 - **The number measures evidence, not probability.** For PURSUE and EXPLORE it says how much of the five questions public pages answer. For PASS it says how strong the blocker is. The two cannot be compared, so the Sheet writes which one it is.
 - **Waiting is better than guessing.** If every AI model is at its limit, the company waits for a later run. If a source did not answer, the dossier says so, because "no news" and "nobody could look" are different things.
+
+## The website
+
+- **Folders.** One folder per company, coloured by its verdict. Inside are the answer, the data laws and every quote, marked on the saved page.
+- **Chat.** Type a company name to see what was found, then ask on. It uses the same guard as the research: one AI writes, code looks for each quote on the saved pages, and a second AI removes sentences that say more than their quote. If the pages do not answer, the chat says so. A name alone costs no AI call.
+- **Data laws.** The rules depend on where the company is, where the people in its data live, and where the data goes. An AI only finds those places and the kinds of data, each with a quote. [Code](app/rules.py) then picks from a list of laws written by hand from the official texts: the American rule on bulk sensitive data, HIPAA, California's rule on de-identified patient data, COPPA, the GDPR of the EU and of the UK, and India's DPDP Act. Each one says what to put in the contract. This list is for a lawyer, it is not legal advice, and it never changes a verdict.
+- **Scorecard.** All companies against the same questions, out of 10, with the quotes behind each number. You can add a metric of your own, such as "data partnership available". The AI finds proof and code gives the points: direct proof 10, supporting proof 6, a hint 3, proof against it 0. No proof gives no number, which is not the same as 0, and neither do pages that disagree. Your metrics stay in your browser.
+
+The first page uses a picture made with Gemini.
 
 ## When things go wrong
 
@@ -94,6 +103,8 @@ flowchart TB
 - The preferred judge allows about 20 answers a day for free. After that another model judges, and the dossier names it.
 - It does not read scanned PDFs, frames or document viewers. A contract that exists only there is missed.
 - Some sites refuse bots. The agent respects that and `robots.txt`, and says so.
+- The list of laws covers the United States, the EU, the United Kingdom and India. For any other country it says that it does not know.
+- The chat and the scorecard use the free AI limits too, so they allow 20 questions a minute and 400 a day for all visitors together.
 - The dossiers and the API are public, because this is a demo. A real list of prospects would need a login.
 
 **What if somebody adds 500 companies tomorrow?** The queue takes them, and the AI limits break first. One company needs about 5 to 9 AI answers, so the free plan finishes a few dozen companies a day. With a paid key, the next limit is Vercel's free computing time of 4 hours a month, because each company opens a real browser. The queue already allows several workers at once.
@@ -103,6 +114,7 @@ flowchart TB
 | Part | Choice | Reason |
 | --- | --- | --- |
 | App | Python, FastAPI, Pydantic | Pydantic refuses AI answers in the wrong form |
+| Website | React, TypeScript, Vite | The chat and the scorecard change without a new page. The finished files are served by the same app, so there is one address and one deployment |
 | Browser | Playwright with Chromium | Some contracts only appear when scripts run |
 | Queue and results | Neon Postgres | `SKIP LOCKED` lets workers take different jobs, so no Redis is needed |
 | Hosting | Vercel, one Docker image | Runs the app and a real browser on the free plan |
@@ -130,6 +142,8 @@ docker run --rm --env-file .env -p 8000:80 data-scout
 Then open http://localhost:8000.
 
 For the Sheet, create a standalone project on [script.google.com](https://script.google.com), paste [Code.gs](apps_script/Code.gs) and [appsscript.json](apps_script/appsscript.json), set the script properties `SPREADSHEET_ID` and `SHEET_SCRIPT_SECRET`, deploy it as a web app, and run `setup` once.
+
+To change the website, run `npm install` and `npm run build` in `web`.
 
 The tests use saved AI answers and make no live AI calls. They need Python 3.12 and Node:
 
