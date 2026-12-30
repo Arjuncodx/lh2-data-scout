@@ -36,7 +36,34 @@ This is a tool for choosing whom to talk to. It is not legal advice: before LH2 
 Easy companies prove little, so I asked two other AI models for companies that could break this system, each with an expected verdict. Those answers were [saved in this repository](evaluation/expected.csv) **before** the agent saw any of the companies, together with the doubts about them. `python evaluation/compare.py https://lh2-data-scout.vercel.app` compares them with the live results.
 
 <!-- RESULTS -->
-**Status on 30 December 2026:** these 12 companies are in the queue and have no verdict yet, because the free AI limits were used up while building. They are judged by themselves when the limits come back, and the command above shows the current state. Until then, the finished dossiers are the companies I built with, which prove less.
+**Result on 30 December 2026: 7 of the 12 companies have the expected verdict.**
+
+| Company | Expected | Agent | |
+| --- | --- | --- | --- |
+| Komodo Health | PURSUE | PURSUE | same |
+| Spire Global | PURSUE | PURSUE | same |
+| Shutterstock | PURSUE | EXPLORE | different |
+| Similarweb | PURSUE | PURSUE | same |
+| SimonMed Imaging | EXPLORE | PASS | different |
+| Motive | EXPLORE | PURSUE | different |
+| Figma | PASS | PASS | same |
+| Benchling | PASS | EXPLORE | different |
+| Proton | PASS | EXPLORE | different |
+| Mozilla Common Voice | PASS | PASS | same |
+| Snowflake | PASS | PASS | same |
+| Baker McKenzie | INSUFFICIENT EVIDENCE | INSUFFICIENT EVIDENCE | same |
+
+**The five differences:**
+
+- **Proton: the agent is wrong.** It found the blocker, encryption that keeps Proton itself out of its customers' data. Then it built a weak case on Proton's own spam filters and its open source code, and only 33% of the questions are answered. The rule against a PASS was too careful here.
+- **SimonMed Imaging: the agent is too strict.** Its proof says that SimonMed does not sell data that identifies a person. That does not close the door for anonymous images, so EXPLORE is the better answer.
+- **Motive: too early for PURSUE.** The contract lets Motive distribute its own data "for any other lawful purpose", but it also promises not to sell customer data. Which of the two covers the driving data is the question to ask first.
+- **Shutterstock: too careful, for lack of pages.** Its website refuses bots, so the agent read only the annual report. The report shows data deals, but not who owns the pictures.
+- **Benchling: here I believe the agent.** Its terms allow it to license datasets that users made public, also for AI training, and it is hiring a lead for data partnerships. All other records belong to the customers. The doubt was already in the file before the run.
+
+**Baker McKenzie is a weak match.** Its website refused the agent, so the agent saw nothing at all.
+
+**The first run was worse.** A fault in the reader saved the home page alone when the free AI was busy, and seven companies were judged from that one page. At that time 4 of 10 finished companies had the expected verdict. I repaired the fault and read all seven again, also the two that already had the expected verdict. One of those two, Proton, became wrong. No prompt, weight, rule or expected verdict was changed. [The first results are saved here](evaluation/first_run.md).
 
 This is agreement with a small set of difficult companies. It is not an accuracy, and the expected verdicts come from AI models, not from LH2.
 
@@ -108,7 +135,7 @@ The pages are React components in TypeScript (folder `web`). Python only hands t
 
 - It reads public pages. A private contract can say the opposite, which is why each verdict ends with a question to ask.
 - It favours companies that publish a lot. A regional laboratory or a call center can be a better supplier, but with a tiny website it often ends as INSUFFICIENT EVIDENCE. For such companies a call is better than a crawler.
-- The weights, and the rule that a verdict needs at least 35% evidence, are my starting values. They are not learned from real LH2 decisions.
+- The weights, and the rule that a verdict needs at least 35% evidence, are my starting values. Timing is left out for the 35%, so a quiet company with good data can show a slightly lower number. They are not learned from real LH2 decisions.
 - The LH2 match knows only what LH2 shows in public. The rule for the priority is my own, and was not tested against companies that LH2 really signed.
 - Several rules came from mistakes I saw on Stripe, Linear, Tempus and Duolingo, so those four look better than an unknown company would.
 - The preferred judge allows about 20 answers a day for free. After that another model judges, and the dossier names it.
