@@ -33,7 +33,7 @@ KINDS = {
     "website": "Website",
     "privacy": "Privacy notice",
     "terms": "Contract or terms",
-    "filing": "SEC filing",
+    "filing": "Company filing",
     "jobs": "Job post",
     "news": "News",
 }

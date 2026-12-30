@@ -57,7 +57,7 @@ flowchart TB
     Rules -- written by row ID --> Sheet
 ```
 
-1. **Collect.** An AI reads the home page and chooses which pages can answer the five questions, in two rounds. It reads contracts, privacy policies, product pages, job boards, news, and the company's own news feed if it announces one. For listed US companies it also reads the annual report and the event reports (8-K) of the last year, which often name the data, the price and the limits of a deal.
+1. **Collect.** An AI reads the home page and chooses which pages can answer the five questions, in two rounds. It reads contracts, privacy policies, product pages, job boards, news, and the company's own news feed if it announces one. For listed US companies it also reads the annual report and the event reports (8-K) of the last year, which often name the data, the price and the limits of a deal. For companies listed elsewhere, for example on NSE or BSE in India, it looks for the annual report on the company's own website, where Indian listed companies must publish it.
 2. **Extract.** Contracts are read first, in their own step, so that long product pages do not push them aside. Every fact needs a word-for-word quote. For a contract sentence, the AI only names the kind of rule, for example "only for its own service". Code decides what each kind is worth, so the same rule always counts the same.
 3. **Check.** Code looks for each quote on the saved page. If a number or a "not" is different, the fact is refused.
 4. **Judge.** The judge sees the checked facts, not the web pages. This lowers the risk that a page gives it orders.
@@ -93,6 +93,7 @@ flowchart TB
 - Several rules came from mistakes I saw on Stripe, Linear, Tempus and Duolingo, so those four look better than an unknown company would.
 - The preferred judge allows about 20 answers a day for free. After that another model judges, and the dossier names it.
 - It does not read scanned PDFs, frames or document viewers. A contract that exists only there is missed.
+- It does not read the websites of NSE and BSE, because NSE's terms forbid automated collection and BSE's forbid copies. If an Indian company's report is not on its own website, or is hard to find there, it is missed. Unlisted Indian companies file with the MCA, which is not read.
 - Some sites refuse bots. The agent respects that and `robots.txt`, and says so.
 - The dossiers and the API are public, because this is a demo. A real list of prospects would need a login.
 

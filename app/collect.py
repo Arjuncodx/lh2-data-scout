@@ -36,7 +36,8 @@ class Findings:
 @contextlib.asynccontextmanager
 async def safe_client(proxy_url: str) -> AsyncIterator[httpx.AsyncClient]:
     async def limit_size(response: httpx.Response) -> None:
-        if int(response.headers.get("content-length") or 0) > MAX_BYTES:
+        limit = response.request.extensions.get("max_bytes", MAX_BYTES)
+        if int(response.headers.get("content-length") or 0) > limit:
             raise TooLarge("the answer is too large")
 
     # Some public services ask bots for a contact. It is a setting, so it is never in the code.
@@ -66,7 +67,11 @@ async def collect(name: str, domain: str) -> Findings:
         findings.signals += await within(
             FEED_SECONDS, feeds.read_jobs(client, name, domain, addresses), NO_JOBS
         )
-        findings.signals += await filing
+        filed = await filing
+        if any(signal.status == "ok" for signal in filed):
+            # The same report again on the company's website is not a second source.
+            findings.signals = [s for s in findings.signals if s.kind != "filing"]
+        findings.signals += filed
     findings.signals += [signal for signal in await headlines if signal.status != "ok"]
     if not any(signal.kind == "news" for signal in findings.signals):
         count = len(await headlines)
@@ -117,16 +122,23 @@ async def research_site(
     reader: SiteReader, findings: Findings, name: str, domain: str, headlines: asyncio.Task
 ) -> None:
     home = await reader.read_home(domain)
+    wants_report = False
     if home.status == "ok":
         await asyncio.gather(reader.add_sitemap(home.url), reader.add_stories(home.url))
         findings.identity, pages, guesses = await research.plan_first(name, home, reader.links)
+        wants_report = any(kind == "filing" for kind, _ in pages + guesses)
         await reader.read_all(pages + guesses)
         reader.forget_missing(guesses)
     known = findings.identity or f"the company whose website is {domain}"
     links = reader.links if home.status == "ok" else {}
     found = [signal for signal in await headlines if signal.status == "ok"]
     pages, news = await research.plan_deeper(name, known, reader.signals, links, found)
+    wants_report = wants_report or any(kind == "filing" for kind, _ in pages)
     await reader.read_all(pages + [("news", item.url) for item in news])
+    has_report = any(signal.kind == "filing" for signal in reader.signals)
+    if wants_report and not has_report and (report := research.newest_report(reader.links)):
+        # The AI saw that a report matters, but only opened the page that lists them.
+        await reader.read_all([("filing", report)])
     add_headlines(reader.signals, news)
 
 
