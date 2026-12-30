@@ -25,7 +25,7 @@ async def read_once(model: str, rows: list[dict]) -> list[str]:
         Signal("terms", f"https://company{number}.test/terms", "ok", row["sentence"])
         for number, row in enumerate(rows)
     ]
-    call = llm.call_groq if "/" in model else llm.call_gemini
+    call = llm.service_of(model)
     kinds = ["nothing"] * len(rows)
     # Three sentences at a time, because one answer has room for a limited number of facts.
     async with httpx.AsyncClient(timeout=120) as client:

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+from collections.abc import Callable
 
 import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -23,8 +24,9 @@ JUDGES = [
     "gemini-3-flash-preview",
 ]
 CHALLENGERS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
-# Free models of OpenRouter: slow and only 50 calls a day together, so they are the last resort.
-SPARE = ["nvidia/nemotron-3.5-super-vl:free", "z-ai/glm-5.3:free"]
+# A free model of OpenRouter with only 50 calls a day, so it is the last resort. The other free one
+# that we tried invented many quotes, so it is not used.
+SPARE = ["z-ai/glm-5.3:free"]
 SPARE_TIMEOUT_SECONDS = 150
 ROUNDS = 3
 ONE_MINUTE = 65  # A limit that lasts longer than this means: use another model instead.
@@ -81,9 +83,7 @@ async def ask[T: Answer](
         for round_number in range(ROUNDS):
             busy: dict[str, float] = {}
             for model in models:
-                call = call_groq if "/" in model else call_gemini
-                if model.endswith(":free"):
-                    call = call_openrouter
+                call = service_of(model)
                 for _ in range(2):
                     try:
                         text = await call(client, model, system, prompt, shape, think)
@@ -109,6 +109,12 @@ async def ask[T: Answer](
                 break
             await asyncio.sleep(min(busy[model] for model in models))
     raise LLMUnavailable("; ".join(problems), min(limits, default=0))
+
+
+def service_of(model: str) -> Callable:
+    if model.endswith(":free"):
+        return call_openrouter
+    return call_groq if "/" in model else call_gemini
 
 
 async def call_gemini(client, model, system, prompt, shape, think) -> str:

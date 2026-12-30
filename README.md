@@ -36,6 +36,7 @@ This is a tool for choosing whom to talk to. It is not legal advice: before LH2 
 Easy companies prove little, so I asked two other AI models for companies that could break this system, each with an expected verdict. Those answers were [saved in this repository](evaluation/expected.csv) **before** the agent saw any of the companies, together with the doubts about them. `python evaluation/compare.py https://lh2-data-scout.vercel.app` compares them with the live results.
 
 <!-- RESULTS -->
+**Status on 30 December 2026:** these 12 companies are in the queue and have no verdict yet, because the free AI limits were used up while building. They are judged by themselves when the limits come back, and the command above shows the current state. Until then, the finished dossiers are the companies I built with, which prove less.
 
 This is agreement with a small set of difficult companies. It is not an accuracy, and the expected verdicts come from AI models, not from LH2.
 
