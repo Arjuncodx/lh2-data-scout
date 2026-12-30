@@ -158,7 +158,7 @@ def test_a_company_that_already_licenses_its_data_gets_a_badge(
     assert badge["link"].startswith("https://acme.com/terms")
     assert row["Verdict"] == "PURSUE"  # The same as without the badge.
     saved = client.get("/api/companies/1").json()["report"]["lh2"]["criteria"]["unsold"]
-    assert saved == {"answer": "no", "facts": [2]}
+    assert saved == {"answer": "no", "facts": [1]}  # Contracts are read first.
     # Results from before the badge existed stay readable.
     database.execute("UPDATE verdicts SET report = report - 'badge'")
     assert client.get("/api/companies").json()[0]["badge"] is None
