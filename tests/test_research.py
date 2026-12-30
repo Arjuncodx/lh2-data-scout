@@ -164,6 +164,43 @@ async def test_an_event_that_does_not_open_never_loses_the_annual_report():
     assert (report.status, event.status) == ("ok", "failed")
 
 
+def test_a_passage_of_a_pdf_keeps_its_neighbours_and_marks_the_gaps():
+    page = (
+        "One.\nWe own the\ntest data. We license our data to hospitals. Not the names. Two. Three."
+    )
+    assert filings.useful_passages([page, SMALL_TALK]) == (
+        "We own the test data. We license our data to hospitals. Not the names."
+    )
+    far = "Our data grows. A. B. C. D. The dataset is large."
+    assert filings.useful_passages([far]) == "Our data grows. A.\nD. The dataset is large."
+
+
+ACME = "https://acme.in/investors/"
+
+
+@pytest.mark.parametrize(
+    ("links", "expected"),
+    [
+        ({"Annual%20Report%202024-25.pdf": "", "Annual%20Report%202025-26.pdf": ""}, 1),
+        ({"annual-report/ar-26.pdf": "Annual Report", "annual-report/ar-25.pdf": ""}, 0),
+        ({"a.pdf": "Integrated Report 2026", "b.pdf": "Subsidiary Annual Report 2026"}, 0),
+        ({"annual-report-2025.pdf": "", "annual_reports/2026/agm.pdf": "AGM transcript"}, 0),
+        ({"annual-report.html": "Annual Report 2026", "results.pdf": "Results 2026"}, None),
+    ],
+)
+def test_the_newest_annual_report_is_found(links, expected):
+    found = research.newest_report({ACME + path: words for path, words in links.items()})
+    assert found == (None if expected is None else ACME + list(links)[expected])
+
+
+def test_the_stock_exchanges_are_left_alone_because_their_terms_forbid_robots():
+    links = {
+        "https://nsearchives.nseindia.com/annual_reports/AR_2026.pdf": "Annual Report 2026",
+        "https://www.bseindia.com/annual-report-2026.pdf": "Annual Report 2026",
+    }
+    assert research.newest_report(links) is None and research.pick_links(links, set()) == []
+
+
 @pytest.mark.parametrize(
     ("page", "expected"),
     [

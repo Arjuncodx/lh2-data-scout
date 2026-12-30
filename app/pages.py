@@ -5,6 +5,8 @@ import contextlib
 import html
 import io
 import re
+import time
+from datetime import UTC
 from typing import Self
 from urllib.parse import urldefrag, urlsplit
 
@@ -16,6 +18,7 @@ from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
 from app.evidence import Signal, clean_text
+from app.filings import useful_passages
 from app.safety import UNREACHABLE
 
 BOT_NAME = "CompanyResearchBot"
@@ -24,6 +27,10 @@ PAGES_AT_ONCE = 3
 LITTLE_TEXT = 300
 SHORT_PAGE = 4_000
 MAX_PDF_PAGES = 60
+# An annual report has hundreds of pages. We look through them for a while and keep what matters.
+MAX_REPORT_PAGES = 500
+REPORT_SECONDS = 30
+MAX_REPORT_BYTES = 40_000_000
 MAX_SITEMAPS = 4
 MAX_SITEMAP_LINKS = 3_000
 MAX_FEEDS = 2
@@ -158,7 +165,9 @@ class SiteReader:
 
     async def _read(self, kind: str, url: str) -> None:
         async with self._slots:
-            if urlsplit(url).path.lower().endswith(".pdf"):
+            if kind == "filing" and not is_pdf(url):
+                kind = "website"  # Only a list of reports, not a report.
+            if is_pdf(url):
                 signal = await self._read_pdf(kind, url)
             else:
                 # Without scripts first, which costs a fraction of the processor time.
@@ -188,6 +197,10 @@ class SiteReader:
         if problem := await self._forbidden(url):
             return problem_signal(kind, url, problem)
         try:
+            if kind == "filing":
+                response = await self._client.get(url, extensions={"max_bytes": MAX_REPORT_BYTES})
+                response.raise_for_status()
+                return await asyncio.to_thread(report_signal, url, response.content)
             response = await self._client.get(url)
             response.raise_for_status()
             text = await asyncio.to_thread(pdf_text, response.content)
@@ -353,6 +366,29 @@ def judge_page(status: int, title: str, text: str, has_login: bool) -> tuple[str
 def pdf_text(content: bytes) -> str:
     pages = PdfReader(io.BytesIO(content)).pages[:MAX_PDF_PAGES]
     return clean_text("\n".join(page.extract_text() for page in pages))
+
+
+def report_signal(url: str, content: bytes) -> Signal:
+    """The passages about data in an annual report, with its date, so that an old one counts less."""
+    reader = PdfReader(io.BytesIO(content))
+    stop = time.monotonic() + REPORT_SECONDS
+    pages, read = [], 0
+    for page in reader.pages[:MAX_REPORT_PAGES]:
+        if time.monotonic() > stop:
+            break
+        pages.append(clean_text(page.extract_text(), limit=None))
+        read += 1
+    text = useful_passages(pages)
+    signal = Signal("filing", url, "ok" if text else "empty", text, source=page_key(url))
+    signal.detail = f"annual report from the company's website, {read} of {len(reader.pages)} pages"
+    with contextlib.suppress(PyPdfError, ValueError, AttributeError):
+        created = reader.metadata.creation_date
+        signal.published_at = created if created.tzinfo else created.replace(tzinfo=UTC)
+    return signal
+
+
+def is_pdf(url: str) -> bool:
+    return urlsplit(url).path.lower().endswith(".pdf")
 
 
 def same_site(home: str, url: str) -> bool:

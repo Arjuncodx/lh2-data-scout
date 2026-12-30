@@ -3,11 +3,14 @@
 An annual report (10-K, 20-F) is the full picture, but can be a year old. An event report (8-K) is
 due within days of a deal, a sale or a bankruptcy, and often names the data, the price and the
 limits of a licence.
+
+Other countries: see newest_report() in research.py.
 """
 
 import asyncio
 import re
 from datetime import UTC, date, datetime, timedelta
+from itertools import pairwise
 from typing import NamedTuple
 
 import httpx
@@ -119,3 +122,20 @@ def useful_paragraphs(markup: str) -> str:
     # The paragraphs that touch most of our topics come first.
     paragraphs.sort(key=lambda p: -len({match.lower() for match in USEFUL.findall(p)}))
     return "\n".join(paragraphs[:MAX_PARAGRAPHS])[:MAX_FILING_TEXT]
+
+
+def useful_passages(pages: list[str]) -> str:
+    """The same for a PDF, which has lines but no paragraphs: a useful sentence and its neighbours."""
+    passages = []
+    for page in pages:
+        sentences = re.split(r"(?<=[.!?])\s+", page.replace("\n", " "))
+        hits = [n for n, sentence in enumerate(sentences) if USEFUL.search(sentence)]
+        keep = sorted({n + step for n in hits for step in (-1, 0, 1)} & set(range(len(sentences))))
+        if keep:
+            # A gap is marked, so that two distant sentences never look like one statement.
+            text = sentences[keep[0]]
+            for before, n in pairwise(keep):
+                text += (" " if n == before + 1 else "\n") + sentences[n]
+            passages.append(text)
+    passages.sort(key=lambda p: -len({match.lower() for match in USEFUL.findall(p)}))
+    return "\n".join(passages[:MAX_PARAGRAPHS])[:MAX_FILING_TEXT]
