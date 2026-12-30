@@ -140,7 +140,8 @@ The pages are React components in TypeScript (folder `web`). Python only hands t
 - Several rules came from mistakes I saw on Stripe, Linear, Tempus and Duolingo, so those four look better than an unknown company would.
 - The preferred judge allows about 20 answers a day for free. After that another model judges, and the dossier names it.
 - It does not read scanned PDFs, frames or document viewers. A contract that exists only there is missed.
-- Some sites refuse bots. The agent respects that and `robots.txt`, and says so.
+- Some sites refuse bots. The agent respects that and `robots.txt`, and says so. Three well-known Indian companies in the Sheet show what that costs, and they are not part of the test: Tata Consultancy Services refused every visit, so there is no verdict. Infosys refused too, so its PASS rests on the annual report at the SEC.
+- It can be too strict with health companies. SimonMed and Apollo Hospitals are both PASS because of sentences that protect patients. Such sentences often say nothing about anonymous data, so a person should read these two before crossing them off.
 - The list of laws covers the United States, the EU, the United Kingdom and India. For any other country it says that it does not know.
 - The chat and the scorecard use the free AI limits too, so they allow 20 questions a minute and 400 a day for all visitors together.
 - The dossiers and the API are public, because this is a demo. A real list of prospects would need a login.
