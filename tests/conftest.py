@@ -93,7 +93,7 @@ def saved_ai(monkeypatch):
     answers: dict[str, dict | Exception] = {}
     asked: list[tuple[str, str]] = []
 
-    async def ask(models, system, prompt, shape, think=False):
+    async def ask(models, system, prompt, shape, think=False, once=False):
         asked.append((shape.__name__, prompt))
         answer = answers.get(shape.__name__, llm.LLMUnavailable("no saved answer"))
         if isinstance(answer, Exception):

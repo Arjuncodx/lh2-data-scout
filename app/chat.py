@@ -19,7 +19,9 @@ from app.quotes import find_quote, unquoted_amounts
 from app.score import WEIGHTS
 
 # Gemini first: it wrote the best answers in our test. Groq is there for a busy moment.
-WRITERS = [*reversed(llm.READERS[:2]), *llm.CHALLENGERS]
+WRITERS = [*reversed(llm.READERS[:2])]
+BACKUP_LETTERS = 22_000  # Groq takes 8,000 tokens in a minute, and its answer needs some of them.
+ONLY_TEXT = "\n\nHere you only give the two parts `answer` and `general`."
 MAX_QUESTION = 1000
 MAX_EARLIER = 4
 MAX_COMPANIES = 4  # In one comparison.
@@ -49,6 +51,13 @@ GLUED_TABLE = re.compile(r"^([^|\n]+)(\|[^\n]+\|[ \t]*\n\|[ \t:|-]+$)", re.MULTI
 class Quoted(llm.Answer):
     source: int = Field(description="Number of a source that the answer cites")
     quote: str = Field(description="8 to 40 consecutive words copied letter by letter from it")
+
+
+class Simple(llm.Answer):
+    """What the smaller models of Groq can fill in reliably."""
+
+    answer: str
+    general: str
 
 
 class Written(llm.Answer):
@@ -282,33 +291,53 @@ def research_sources(
     return sources
 
 
+async def write(question: str, about: str, sources: list[Source], before: str, note="") -> Written:
+    """Gemini writes. If it is busy, Groq takes over with a simple form and shorter sources."""
+    prompt = prompt_for(question, about, sources, before) + note
+    try:
+        return (await llm.ask(WRITERS, SYSTEM, prompt, Written, think="medium", once=True))[0]
+    except llm.LLMUnavailable:
+        for length in (1200, 700, 400, 250):
+            if len(SYSTEM) + len(prompt) <= BACKUP_LETTERS:
+                break
+            prompt = prompt_for(question, about, sources, before[-2000:], length) + note
+        simple, _ = await llm.ask(llm.CHALLENGERS, SYSTEM + ONLY_TEXT, prompt, Simple, once=True)
+        return Written(
+            **simple.model_dump(), everything_answered=False, quotes=[], next_questions=[]
+        )
+
+
+def prompt_for(question: str, about: str, sources: list[Source], before: str, length=None) -> str:
+    today = datetime.now(UTC).strftime("%d %B %Y")
+    shown = "\n".join(
+        f'<source number="{number}" from="{tidy(source.label)}" about="{tidy(source.note)}">\n'
+        f"{re.sub(r'<(?=/?source)', '(', source.text[:length], flags=re.IGNORECASE)}\n</source>"
+        for number, source in enumerate(sources, 1)
+    )
+    return (
+        f"Today is {today}. The visitor is looking at: {about}\n\n{shown}\n\n"
+        + (f"<conversation>\n{before}</conversation>\n\n" if before else "")
+        + f"<question>\n{question}\n</question>"
+    )
+
+
 async def answer(
     question: str, about: str, sources: list[Source], earlier: list[tuple[str, str]]
 ) -> dict:
     """The answer, the general part, the proof under it, and three ideas for the next question."""
     today = datetime.now(UTC).strftime("%d %B %Y")
-    shown = "\n".join(
-        f'<source number="{number}" from="{tidy(source.label)}" about="{tidy(source.note)}">\n'
-        f"{re.sub(r'<(?=/?source)', '(', source.text, flags=re.IGNORECASE)}\n</source>"
-        for number, source in enumerate(sources, 1)
-    )
     before = "".join(
         f"Visitor: {asked[:MAX_QUESTION]}\nYou: {said[:1200]}\n"
         for asked, said in earlier[-MAX_EARLIER:]
     )
-    prompt = (
-        f"Today is {today}. The visitor is looking at: {about}\n\n{shown}\n\n"
-        + (f"<conversation>\n{before}</conversation>\n\n" if before else "")
-        + f"<question>\n{question}\n</question>"
-    )
-    written, _ = await llm.ask(WRITERS, SYSTEM, prompt, Written, think="medium")
+    written = await write(question, about, sources, before)
     known = [source.text for source in sources] + [question, today]
     if wrong := wrong_amounts(written.answer, known):
         note = (
             f"\n\nYour last answer had amounts that no source contains: {', '.join(wrong)}. Write "
             "it again. Copy amounts exactly, or leave them out of `answer`."
         )
-        written, _ = await llm.ask(WRITERS, SYSTEM, prompt + note, Written, think="medium")
+        written = await write(question, about, sources, before, note)
     # Some models write a new line as the two signs \\n.
     said, general = (part.replace("\\n", "\n") for part in (written.answer, written.general))
     text, proof = cite(without_wrong_amounts(said, known), written.quotes, sources)

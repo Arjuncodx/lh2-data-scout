@@ -71,16 +71,21 @@ def challengers_for(judge: str) -> list[str]:
 
 
 async def ask[T: Answer](
-    models: list[str], system: str, prompt: str, shape: type[T], think: bool | str = False
+    models: list[str],
+    system: str,
+    prompt: str,
+    shape: type[T],
+    think: bool | str = False,
+    once: bool = False,
 ) -> tuple[T, str]:
     """Returns the answer and the name of the model that gave it.
 
     A busy model is left at once for the next one. If all of them fail, those that are only busy
-    for a moment are asked again.
+    for a moment are asked again. With `once` nobody waits: each model is tried one time.
     """
     problems: list[str] = []
     limits: list[float] = []
-    spare = SPARE if os.environ.get("OPENROUTER_API_KEY") else []
+    spare = SPARE if os.environ.get("OPENROUTER_API_KEY") and not once else []
     models = list(dict.fromkeys([*models, *spare]))
     async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
         for round_number in range(ROUNDS):
@@ -108,7 +113,7 @@ async def ask[T: Answer](
                         problems.append(f"{model}: {type(error).__name__}")
                         await asyncio.sleep(1)
             models = [model for model in models if busy.get(model, ONE_DAY) <= ONE_MINUTE]
-            if not models or round_number == ROUNDS - 1:
+            if once or not models or round_number == ROUNDS - 1:
                 break
             await asyncio.sleep(min(busy[model] for model in models))
     raise LLMUnavailable("; ".join(problems), min(limits, default=0))

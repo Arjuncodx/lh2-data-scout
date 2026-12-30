@@ -94,6 +94,16 @@ async def test_general_knowledge_stays_apart_and_filler_is_dropped(saved_ai):
     assert (await chat.answer("Licence?", "Acme", SOURCES, []))["general"] == ""
 
 
+async def test_groq_takes_over_with_shorter_sources_when_gemini_is_busy(saved_ai):
+    saved_ai.answers["Simple"] = {"answer": "It licenses data [2].", "general": ""}
+    long = [Source("website", "https://a.com", "word " * 2000) for _ in range(12)]
+    said = await chat.answer("Does it license data?", "Acme", long, [])
+    assert said["text"] == "It licenses data [1]." and said["next_questions"] == []
+    (first, whole), (second, short) = saved_ai.asked
+    assert (first, second) == ("Written", "Simple")
+    assert len(whole) > 100_000 and len(short) + len(chat.SYSTEM) <= chat.BACKUP_LETTERS
+
+
 async def test_the_chat_knows_what_was_said_before(saved_ai):
     saved_ai.answers["Written"] = written("Yes.")
     await chat.answer("Is it better?", "Acme", SOURCES, [("Compare Acme and Bolt", "Acme wins.")])
