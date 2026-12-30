@@ -197,6 +197,7 @@ export interface AskData {
 export interface ScoresData {
   page: 'scores';
   companies: (Company & { scores: Record<string, Score> })[];
+  waiting: { id: number; name: string }[];
   metrics: Record<string, Metric>;
   ready: Metric[];
 }

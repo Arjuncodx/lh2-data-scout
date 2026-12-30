@@ -200,7 +200,13 @@ def test_the_laws_are_found_once_and_then_saved(client, clever_ai, database):
 
 
 def test_the_scorecard_shows_the_quote_behind_each_number(client, clever_ai):
-    acme = data_of(client, "/scores")["companies"][0]["scores"]
+    page = data_of(client, "/scores")
+    acme = page["companies"][0]["scores"]
+    finished = {company["id"] for company in page["companies"]}
+    everyone = {company["id"]: company["name"] for company in client.get("/api/companies").json()}
+    waiting = {company["id"]: company["name"] for company in page["waiting"]}
+    assert waiting == {key: name for key, name in everyone.items() if key not in finished}
+    assert waiting
     assert acme["data"]["score"] > 0 and acme["data"]["proof"][0]["quote"] == HOLDS
     assert acme["timing"]["score"] is None and acme["timing"]["answer"] == "No public proof"
     clever_ai.answers["Search"] = {

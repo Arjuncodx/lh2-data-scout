@@ -199,13 +199,17 @@ def run_now(request: Request) -> RedirectResponse:
 def show_scores(request: Request) -> HTMLResponse:
     """The scorecard: every finished company against the same questions."""
     with store.connect() as conn:
-        results = {r["company_id"]: r for r in store.read_results(conn) if r["verdict_id"]}
+        everyone = {r["company_id"]: r for r in store.read_results(conn)}
+        results = {key: r for key, r in everyone.items() if r["verdict_id"]}
         facts = store.read_facts(conn, [r["verdict_id"] for r in results.values()])
     data = {
         "companies": [
             views.company_line(r)
             | {"scores": metrics.our_scores(r, facts.get(r["verdict_id"], []))}
             for r in results.values()
+        ],
+        "waiting": [
+            {"id": key, "name": r["name"]} for key, r in everyone.items() if key not in results
         ],
         "metrics": {
             key: {"name": name, "means": views.MEANINGS[key]}

@@ -1,7 +1,6 @@
 import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
-import { flushSync } from 'react-dom';
 import photo from './paper.jpg';
-import { Footer, Header, Meter, ORDER, Outside, Tag, VERDICTS } from './shared';
+import { Footer, Header, Meter, ORDER, Outside, Tag, VERDICTS, withMotion } from './shared';
 import type { Company, Example, HomeData } from './types';
 
 const isWorking = (company: Company) => ['Queued', 'Researching'].includes(company.status);
@@ -100,16 +99,7 @@ function List({ companies, lastRun }: { companies: Company[]; lastRun: string })
       `${company.name} ${company.domain} ${company.what_they_have}`.toLowerCase().includes(words),
   );
 
-  /** The rows that stay move to their new place, so it is clear what the filter took away. */
-  function pick(next: string) {
-    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (calm || !document.startViewTransition) return setVerdict(next);
-    const page = document.documentElement;
-    page.classList.add('swapping');
-    document
-      .startViewTransition(() => flushSync(() => setVerdict(next)))
-      .finished.finally(() => page.classList.remove('swapping'));
-  }
+  const pick = (next: string) => withMotion(() => setVerdict(next));
 
   return (
     <section className="band" aria-labelledby="companies">

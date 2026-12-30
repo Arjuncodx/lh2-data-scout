@@ -1,4 +1,5 @@
 import { type CSSProperties, type ReactNode, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Pen } from './types';
 
 export const VERDICTS: Record<string, { word: string; look: string; means: string }> = {
@@ -103,6 +104,15 @@ export function Copy({ text, children }: { text: string; children: string }) {
       {word || children}
     </button>
   );
+}
+
+/** The rows that stay move to their new place, so it is clear what a filter took away. */
+export function withMotion(change: () => void) {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (calm || !document.startViewTransition) return change();
+  const page = document.documentElement;
+  page.classList.add('swapping');
+  document.startViewTransition(() => flushSync(change)).finished.finally(() => page.classList.remove('swapping'));
 }
 
 export async function post<T>(url: string, body: object): Promise<T> {
