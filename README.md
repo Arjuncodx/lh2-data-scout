@@ -57,7 +57,7 @@ flowchart TB
     Rules -- written by row ID --> Sheet
 ```
 
-1. **Collect.** An AI reads the home page and chooses which pages can answer the five questions, in two rounds. It reads contracts, privacy policies, product pages, job boards, news, and for listed US companies the annual report.
+1. **Collect.** An AI reads the home page and chooses which pages can answer the five questions, in two rounds. It reads contracts, privacy policies, product pages, job boards, news, and the company's own news feed if it announces one. For listed US companies it also reads the annual report and the event reports (8-K) of the last year, which often name the data, the price and the limits of a deal.
 2. **Extract.** Contracts are read first, in their own step, so that long product pages do not push them aside. Every fact needs a word-for-word quote. For a contract sentence, the AI only names the kind of rule, for example "only for its own service". Code decides what each kind is worth, so the same rule always counts the same.
 3. **Check.** Code looks for each quote on the saved page. If a number or a "not" is different, the fact is refused.
 4. **Judge.** The judge sees the checked facts, not the web pages. This lowers the risk that a page gives it orders.
@@ -76,7 +76,7 @@ flowchart TB
 | Problem | What happens |
 | --- | --- |
 | The website is dead or refuses bots | The row says so, other sources are still used, and the queue goes on with the next company |
-| A news search or the SEC does not answer | The dossier lists who did not answer. If nobody could check the news or the annual report, a PASS carries a warning, because a data deal could have been missed |
+| A news search or the SEC does not answer | The dossier lists who did not answer. If the news or a company filing could not be checked, a PASS carries a warning, because a data deal could have been missed |
 | An AI model is at its limit or down | The next model in the list takes over. The challenger is never the model that judged. If all are at the limit, the job waits |
 | A request stops halfway | Its claim on the job ends and a later run takes over, three attempts in total |
 | The same company twice, a sorted or copied row | One company, one job. Rows are found by a permanent ID, not by position |

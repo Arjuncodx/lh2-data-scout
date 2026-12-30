@@ -1,3 +1,5 @@
+from datetime import date
+
 import httpx
 import pytest
 
@@ -92,27 +94,74 @@ async def test_a_linked_job_board_is_trusted():
     assert (await feeds.read_jobs(client, "Acme", "acme.com", links))[0].status == "ok"
 
 
-async def test_only_useful_paragraphs_of_an_annual_report_are_kept():
-    useful = "We license our proprietary data to customers under multi-year agreements. " * 3
-    client = web(
+USEFUL = "We license our proprietary data to customers under multi-year agreements. " * 3
+EXCLUSIVE = "The seller will not license these records to any other party for eighteen months. " * 2
+SMALL_TALK = "The weather was mild this year. " * 9
+TODAY = date(2026, 12, 30)
+
+
+def sec(filed, **pages):
+    """The answers of the SEC for one company. Each filing is (form, day, items)."""
+    listed = {
+        "form": [form for form, _, _ in filed],
+        "accessionNumber": [f"{n}-{n}" for n in range(len(filed))],
+        "primaryDocument": [f"{n}.htm" for n in range(len(filed))],
+        "filingDate": [day for _, day, _ in filed],
+        "items": [items for _, _, items in filed],
+    }
+    return web(
         {
             "company_tickers": {"0": {"cik_str": 5, "title": "Acme Inc."}},
-            "CIK0000000005": {
-                "filings": {
-                    "recent": {
-                        "form": ["8-K", "10-K"],
-                        "accessionNumber": ["1-1", "2-2"],
-                        "primaryDocument": ["a.htm", "b.htm"],
-                        "filingDate": ["2026-05-01", "2026-02-01"],
-                    }
-                }
-            },
-            "/5/22/b.htm": f"<p>{useful}</p><p>{'The weather was mild this year. ' * 9}</p>",
+            "CIK0000000005": {"filings": {"recent": listed}},
+            **{f"/{name[1:]}.htm": page for name, page in pages.items()},
         }
     )
-    (report,) = await filings.read_annual_report(client, "Acme")
-    assert report.text == useful.strip() and "10-K" in report.detail
-    assert await filings.read_annual_report(client, "Acme Rockets") == []
+
+
+async def test_only_useful_paragraphs_of_an_annual_report_are_kept():
+    client = sec([("10-K", "2026-02-01", "")], _0=f"<p>{USEFUL}</p><p>{SMALL_TALK}</p>")
+    (report,) = await filings.read_filings(client, "Acme", TODAY)
+    assert report.text == USEFUL.strip() and "10-K" in report.detail
+    assert await filings.read_filings(client, "Acme Rockets", TODAY) == []
+
+
+async def test_a_recent_data_deal_is_read_whole_because_the_limits_follow_the_deal():
+    client = sec(
+        [("8-K", "2026-10-23", "8.01"), ("10-K", "2026-02-01", "")],
+        _0=f"<p>{USEFUL}</p><p>{EXCLUSIVE}</p>",
+        _1=f"<p>{USEFUL}</p>",
+    )
+    report, deal = await filings.read_filings(client, "Acme", TODAY)
+    assert "10-K" in report.detail and deal.detail == "8-K filed 2026-10-23"
+    assert EXCLUSIVE.strip() in deal.text and f"{deal.published_at:%Y-%m-%d}" == "2026-10-23"
+    # Both come from the same company, so they do not confirm each other.
+    assert report.source == deal.source
+
+
+async def test_events_that_say_nothing_about_data_are_left_out():
+    client = sec(
+        [
+            ("8-K", "2026-10-23", "8.01"),  # Nothing about data.
+            ("8-K", "2026-10-22", "2.02"),  # Quarterly results.
+            ("8-K", "2024-10-22", "8.01"),  # Too old.
+        ],
+        _0=f"<p>{SMALL_TALK}</p>",
+        _1=f"<p>{USEFUL}</p>",
+        _2=f"<p>{USEFUL}</p>",
+    )
+    assert await filings.read_filings(client, "Acme", TODAY) == []
+
+
+async def test_a_bankruptcy_is_kept_even_if_it_does_not_mention_data():
+    client = sec([("8-K", "2026-10-23", "1.03,9.01")], _0=f"<p>{SMALL_TALK}</p>")
+    (event,) = await filings.read_filings(client, "Acme", TODAY)
+    assert event.status == "ok"
+
+
+async def test_an_event_that_does_not_open_never_loses_the_annual_report():
+    client = sec([("8-K", "2026-10-23", "1.01"), ("10-K", "2026-02-01", "")], _1=f"<p>{USEFUL}</p>")
+    report, event = await filings.read_filings(client, "Acme", TODAY)
+    assert (report.status, event.status) == ("ok", "failed")
 
 
 @pytest.mark.parametrize(

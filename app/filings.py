@@ -1,6 +1,14 @@
-"""US public companies must describe their data, risks and layoffs to the SEC. We read that too."""
+"""US public companies must tell the SEC about their data, risks and big events. We read that too.
 
+An annual report (10-K, 20-F) is the full picture, but can be a year old. An event report (8-K) is
+due within days of a deal, a sale or a bankruptcy, and often names the data, the price and the
+limits of a licence.
+"""
+
+import asyncio
 import re
+from datetime import UTC, date, datetime, timedelta
+from typing import NamedTuple
 
 import httpx
 
@@ -9,6 +17,19 @@ from app.feeds import get_json, strip_tags
 
 MAX_PARAGRAPHS = 40
 MAX_FILING_TEXT = 40_000
+MAX_EVENTS = 6
+MAX_EVENT_TEXT = 8_000
+MAX_EVENT_AGE = timedelta(days=365)
+TROUBLE = "1.03"  # Bankruptcy or receivership.
+# A signed contract, a bankruptcy, a sale of assets, the cost of layoffs, and other big news.
+# Left out are quarterly results, changes of directors, votes and attachments.
+EVENTS = {"1.01", TROUBLE, "2.01", "2.05", "8.01"}
+# Sentences that the form itself prints on every event report.
+FORM_TEXT = re.compile(
+    r"check the appropriate box|emerging growth company|pursuant to the requirements of the"
+    r"|securities registered pursuant",
+    re.IGNORECASE,
+)
 # An annual report has hundreds of pages, so only the paragraphs that can matter are kept.
 USEFUL = re.compile(
     r"licens\w* (?:of |our |the )?data|data licens|de-identif|proprietary data|our data\b|datasets?\b"
@@ -18,8 +39,19 @@ USEFUL = re.compile(
 )
 
 
-async def read_annual_report(client: httpx.AsyncClient, name: str) -> list[Signal]:
-    """Returns the useful parts of the newest annual report, or nothing if there is none."""
+class Filing(NamedTuple):
+    company: int
+    form: str
+    folder: str
+    document: str
+    day: str
+    items: str
+
+
+async def read_filings(
+    client: httpx.AsyncClient, name: str, today: date | None = None
+) -> list[Signal]:
+    """The newest annual report and the important events since a year ago, or nothing if none."""
     listed = await get_json(client, "https://www.sec.gov/files/company_tickers.json")
     matches = {c["cik_str"] for c in listed.values() if plain_name(c["title"]) == plain_name(name)}
     if len(matches) != 1:
@@ -28,35 +60,62 @@ async def read_annual_report(client: httpx.AsyncClient, name: str) -> list[Signa
     recent = (await get_json(client, f"https://data.sec.gov/submissions/CIK{number:010d}.json"))[
         "filings"
     ]["recent"]
-    for form, folder, document, day in zip(
-        recent["form"],
-        recent["accessionNumber"],
-        recent["primaryDocument"],
-        recent["filingDate"],
-        strict=True,
-    ):
-        if form in ("10-K", "20-F"):
-            url = (
-                f"https://www.sec.gov/Archives/edgar/data/{number}/"
-                f"{folder.replace('-', '')}/{document}"
-            )
-            page = (await client.get(url)).raise_for_status()
-            text = useful_paragraphs(page.text)
-            status = "ok" if text else "empty"
-            detail = f"{form} filed {day}"
-            return [Signal("filing", url, status, text, detail, source=f"sec:{number}")]
-    return []
+    columns = ("form", "accessionNumber", "primaryDocument", "filingDate", "items")
+    filed = [Filing(number, *row) for row in zip(*(recent[c] for c in columns), strict=True)]
+    reports = [filing for filing in filed if filing.form in ("10-K", "20-F")][:1]
+    oldest = ((today or datetime.now(UTC).date()) - MAX_EVENT_AGE).isoformat()
+    events = [
+        filing
+        for filing in filed
+        if filing.form == "8-K" and filing.day > oldest and EVENTS & set(filing.items.split(","))
+    ][:MAX_EVENTS]
+    found = await asyncio.gather(*(read_filing(client, filing) for filing in reports + events))
+    # An event about something else is not worth a line in the dossier.
+    return [s for s in found if s.status != "empty" or not s.detail.startswith("8-K")]
 
 
-def useful_paragraphs(markup: str) -> str:
+async def read_filing(client: httpx.AsyncClient, filing: Filing) -> Signal:
+    """One filing that does not open never loses the others."""
+    signal = Signal(
+        "filing",
+        f"https://www.sec.gov/Archives/edgar/data/{filing.company}/"
+        f"{filing.folder.replace('-', '')}/{filing.document}",
+        "failed",
+        detail=f"{filing.form} filed {filing.day}",
+        source=f"sec:{filing.company}",
+        published_at=datetime.fromisoformat(filing.day).replace(tzinfo=UTC),
+    )
+    try:
+        page = (await client.get(signal.url)).raise_for_status()
+    except httpx.HTTPError as error:
+        signal.detail += f", did not open ({type(error).__name__})"
+        return signal
+    if filing.form == "8-K":
+        signal.text = event_text(page.text, always=TROUBLE in filing.items.split(","))
+    else:
+        signal.text = useful_paragraphs(page.text)
+    signal.status = "ok" if signal.text else "empty"
+    return signal
+
+
+def paragraphs_of(markup: str) -> list[str]:
     markup = re.sub(
         r"<(script|style|ix:header).*?</\1>", " ", markup, flags=re.DOTALL | re.IGNORECASE
     )
-    paragraphs = [
-        paragraph
-        for paragraph in clean_text(strip_tags(markup), limit=None).split("\n")
-        if len(paragraph) > 120 and USEFUL.search(paragraph)
-    ]
+    text = clean_text(strip_tags(markup), limit=None)
+    return [paragraph for paragraph in text.split("\n") if len(paragraph) > 120]
+
+
+def event_text(markup: str, always: bool) -> str:
+    """The whole event, because the limits of a deal often stand in a later paragraph."""
+    paragraphs = [p for p in paragraphs_of(markup) if not FORM_TEXT.search(p)]
+    if not always and not any(USEFUL.search(paragraph) for paragraph in paragraphs):
+        return ""
+    return "\n".join(paragraphs)[:MAX_EVENT_TEXT]
+
+
+def useful_paragraphs(markup: str) -> str:
+    paragraphs = [p for p in paragraphs_of(markup) if USEFUL.search(p)]
     # The paragraphs that touch most of our topics come first.
     paragraphs.sort(key=lambda p: -len({match.lower() for match in USEFUL.findall(p)}))
     return "\n".join(paragraphs[:MAX_PARAGRAPHS])[:MAX_FILING_TEXT]

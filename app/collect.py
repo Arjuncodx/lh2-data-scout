@@ -58,7 +58,7 @@ async def collect(name: str, domain: str) -> Findings:
             within(FEED_SECONDS, feeds.find_news(client, name), NO_NEWS_SEARCH)
         )
         filing = asyncio.create_task(
-            within(FEED_SECONDS, filings.read_annual_report(client, name), NO_FILINGS)
+            within(FEED_SECONDS, filings.read_filings(client, name), NO_FILINGS)
         )
         findings, reader = await read_web(client, proxy.url, name, domain, headlines)
         # The site comes first, because it links to the company's own job board.
@@ -118,7 +118,7 @@ async def research_site(
 ) -> None:
     home = await reader.read_home(domain)
     if home.status == "ok":
-        await reader.add_sitemap(home.url)
+        await asyncio.gather(reader.add_sitemap(home.url), reader.add_stories(home.url))
         findings.identity, pages, guesses = await research.plan_first(name, home, reader.links)
         await reader.read_all(pages + guesses)
         reader.forget_missing(guesses)

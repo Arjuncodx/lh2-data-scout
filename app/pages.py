@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import html
 import io
 import re
 from typing import Self
@@ -25,6 +26,14 @@ SHORT_PAGE = 4_000
 MAX_PDF_PAGES = 60
 MAX_SITEMAPS = 4
 MAX_SITEMAP_LINKS = 3_000
+MAX_FEEDS = 2
+MAX_STORIES = 25
+# Most posts are marketing, so only headlines that can say something about a deal are offered.
+DEAL = re.compile(
+    r"licen[sc]|\bdata\b|dataset|partner|collaborat|agreement|acqui|merge|layoff|shut|bankrupt"
+    r"|restructur|\bsells?\b|\bsold\b|funding|raises|series [a-e]\b",
+    re.IGNORECASE,
+)
 
 ROBOTS = "robots.txt asks bots not to read this page"
 NO_ANSWER = "the site did not answer"
@@ -79,6 +88,8 @@ READ_PAGE = """() => {
     login: !!document.querySelector('input[type=password]'),
     links: [...document.querySelectorAll('a[href]')].map(
       (a) => [a.href, (a.textContent || '').trim().slice(0, 80)]).slice(0, 1500),
+    feeds: [...document.querySelectorAll('link[rel~=alternate][href]')].filter(
+      (l) => /rss|atom/i.test(l.type)).map((l) => l.href),
     embeds: [...document.querySelectorAll('script[src], iframe[src]')].map((e) => e.src),
   };
 }"""
@@ -105,6 +116,7 @@ class SiteReader:
         self.signals: list[Signal] = []
         self.links: dict[str, str] = {}  # address: the words on the link
         self.embeds: list[str] = []
+        self.feeds: list[str] = []  # The news feeds that the site itself announces.
 
     async def __aenter__(self) -> Self:
         self._scripts = await self._context(scripts=True)
@@ -205,6 +217,25 @@ class SiteReader:
                 elif same_site(home, url):
                     self.links.setdefault(url, "")
 
+    async def add_stories(self, home: str) -> None:
+        """Adds the company's own news from its feeds. The home page rarely links to old stories."""
+        feeds = [url for url in dict.fromkeys(self.feeds) if same_site(home, url)]
+        for feed in feeds[:MAX_FEEDS]:
+            if await self._forbidden(feed):
+                continue
+            try:
+                response = (await self._client.get(feed)).raise_for_status()
+            except httpx.HTTPError:
+                continue
+            stories = [
+                (url, title)
+                for url, title in read_feed(response.text)
+                if DEAL.search(title) and same_site(home, url)
+            ]
+            for url, title in stories[:MAX_STORIES]:
+                if not self.links.get(url):
+                    self.links[url] = title[:120]
+
     async def _open(
         self, context: BrowserContext, kind: str, url: str, screenshot: bool = False
     ) -> Signal:
@@ -240,6 +271,7 @@ class SiteReader:
             if words or link not in self.links:
                 self.links[urldefrag(link).url] = words
         self.embeds += content["embeds"]
+        self.feeds += content["feeds"]
         status = response.status if response else 0
         if response and response.status_text == UNREACHABLE:
             return Signal(kind, url, "failed", detail=NO_ANSWER)
@@ -276,6 +308,21 @@ class SiteReader:
         if response.status_code != 200 or "<html" in response.text[:500].lower():
             return None
         return Protego.parse(response.text[:500_000])
+
+
+def read_feed(feed: str) -> list[tuple[str, str]]:
+    """The address and headline of every story in an RSS or Atom feed."""
+    stories = []
+    for story in re.findall(r"<(?:item|entry)\b.*?</(?:item|entry)>", feed, re.DOTALL):
+        title = re.search(r"<title[^>]*>(.*?)</title>", story, re.DOTALL)
+        link = re.search(r"<link>(.*?)</link>", story, re.DOTALL)
+        # An Atom story can have several links. The one without "rel" is the story itself.
+        link = link or re.search(r"<link(?![^>]*rel=\"(?!alternate))[^>]*href=\"([^\"]+)\"", story)
+        if title and link:
+            words = re.sub(r"<!\[CDATA\[|\]\]>|<[^>]+>", "", title[1])
+            address = re.sub(r"<!\[CDATA\[|\]\]>", "", link[1])
+            stories.append((html.unescape(address).strip(), clean_text(html.unescape(words))))
+    return stories
 
 
 def needs_scripts(signal: Signal) -> bool:

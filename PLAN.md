@@ -341,6 +341,8 @@ The plan above is the design from before the first line of code. These parts tur
 | Arjun labels 12 companies by hand | Two other AI models chose difficult companies and their verdicts, saved in git before the first run | Harder than companies we would have picked ourselves. They still need a human check |
 | The AI rates how strong a contract sentence is | The AI names the kind of rule, code sets its worth | The same sentence got a different strength in every run |
 | Read the pages the site links to | The AI may also name likely addresses that are not linked | A page about a data business is often missing from the menu |
-| A source that fails is shown in the dossier | A PASS also warns in the Sheet when nobody could check the news or the annual report | "No news" and "nobody could look" are different things |
+| A source that fails is shown in the dossier | A PASS also warns in the Sheet when the news or a company filing could not be checked | "No news" and "nobody could look" are different things |
+| Only the annual report | Also the event reports (8-K) of the last year | A report from February missed a data deal of October that names the price per record |
+| Blog feeds of every company | Only a feed that the home page announces | In a test, 4 of 20 companies announced one. It costs about a second, and small data companies use it for their deals |
 | GitHub is the only clock | A timer in the Sheet's script is a second clock | GitHub did not start the schedule in the first hours |
 | Break-it button | Left out | The dead website in the live Sheet shows the same thing |

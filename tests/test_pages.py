@@ -84,6 +84,29 @@ async def test_the_sitemap_adds_pages_of_the_same_site_only(test_site, reader):
     assert list(reader.links) == ["http://shop.test/dpa"]
 
 
+RSS = """<rss><channel><title>Acme data news</title>
+<item><title><![CDATA[Acme &amp; Borg sign a data licence]]></title><link>http://news.test/a</link></item>
+<item><title>Ten tips for summer</title><link>http://news.test/b</link></item>
+<item><title>A data deal somewhere else</title><link>http://evil.test/c</link></item></channel></rss>"""
+ATOM = """<feed><entry><title type="html">Acme acquires Borg</title>
+<link rel="edit" href="http://news.test/edit"/><link href="http://news.test/d?a=1&amp;b=2"/></entry></feed>"""
+
+
+async def test_the_companys_own_news_is_offered_but_marketing_and_other_sites_are_not(
+    test_site, reader
+):
+    head = '<link rel="alternate" type="application/rss+xml" href="/feed">'
+    test_site["news.test/"] = (200, {}, f"<head>{head}</head><body>{LONG}</body>")
+    test_site["news.test/feed"] = (200, {}, RSS)
+    home = await reader.read_home("news.test")
+    await reader.add_stories(home.url)
+    assert reader.links == {"http://news.test/a": "Acme & Borg sign a data licence"}
+
+
+def test_an_atom_feed_gives_the_story_and_not_its_edit_link():
+    assert pages.read_feed(ATOM) == [("http://news.test/d?a=1&b=2", "Acme acquires Borg")]
+
+
 @pytest.mark.parametrize(
     ("status", "title", "text", "login", "expected"),
     [
@@ -107,7 +130,7 @@ async def test_a_dead_website_gives_honest_signals_and_no_crash(test_site, monke
         raise TimeoutError
 
     monkeypatch.setattr("app.feeds.find_news", nothing)
-    monkeypatch.setattr("app.filings.read_annual_report", nothing)
+    monkeypatch.setattr("app.filings.read_filings", nothing)
     monkeypatch.setattr("app.feeds.read_jobs", broken)
     found = await collect("Gone", "gone.invalid")
     assert {signal.kind: signal.status for signal in found.signals} == {
@@ -169,7 +192,7 @@ async def test_a_visit_that_ran_out_of_time_says_so(test_site, monkeypatch):
         await asyncio.sleep(60)
 
     test_site["acme.test/"] = (200, {}, f"<title>Acme</title>{LONG}")
-    for source in ("app.feeds.find_news", "app.filings.read_annual_report", "app.feeds.read_jobs"):
+    for source in ("app.feeds.find_news", "app.filings.read_filings", "app.feeds.read_jobs"):
         monkeypatch.setattr(source, nothing)
     monkeypatch.setattr("app.research.plan_first", slow)
     monkeypatch.setattr("app.collect.SITE_SECONDS", 5)

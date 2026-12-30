@@ -155,7 +155,7 @@ def pick_links(links: dict[str, str], read: set[str]) -> list[tuple[str, str]]:
 
 
 def show_links(links: list[tuple[str, str]]) -> str:
-    return "\n".join(f"{n}. {url[:160]} {words[:60]!r}" for n, (url, words) in enumerate(links))
+    return "\n".join(f"{n}. {url[:160]} {words[:100]!r}" for n, (url, words) in enumerate(links))
 
 
 def chosen(pages: list[PageChoice], links: list[tuple[str, str]]) -> list[tuple[str, str]]:
