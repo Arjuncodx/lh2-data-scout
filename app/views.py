@@ -44,6 +44,8 @@ KINDS = {
     "filing": "Company filing",
     "jobs": "Job post",
     "news": "News",
+    "papers": "Research paper",
+    "datasets": "Open dataset",
 }
 STATUSES = {
     "ok": "Read",
@@ -86,7 +88,20 @@ def company_line(result: dict) -> dict:
         "recommendation": judgment.get("recommendation", ""),
         "follow_up_question": judgment.get("follow_up_question", ""),
         "lh2_priority": ((result["report"] or {}).get("lh2") or {}).get("priority"),
+        "badge": show_badge(result["report"]),
         "checked_at": result["checked_at"],
+    }
+
+
+def show_badge(saved: dict | None) -> dict | None:
+    """The label with its quote and link. Verdicts from before it was built have none."""
+    badge = (saved or {}).get("badge")
+    if not badge:
+        return None
+    kept = {key: badge[key] for key in ("name", "means", "quote")}
+    return kept | {
+        "place": KINDS[badge["kind"]],
+        "link": link_to_quote(badge["url"], badge["quote"]),
     }
 
 

@@ -132,11 +132,14 @@ async def test_a_dead_website_gives_honest_signals_and_no_crash(test_site, monke
     monkeypatch.setattr("app.feeds.find_news", nothing)
     monkeypatch.setattr("app.filings.read_filings", nothing)
     monkeypatch.setattr("app.feeds.read_jobs", broken)
+    monkeypatch.setattr("app.sharing.find_papers", broken)
     found = await collect("Gone", "gone.invalid")
     assert {signal.kind: signal.status for signal in found.signals} == {
         "website": "failed",
         "jobs": "failed",
         "news": "empty",
+        "papers": "failed",
+        "datasets": "empty",
     }
 
 

@@ -24,6 +24,7 @@ RIGHTS_RULES = {
     "may_license_records": ("for", "strong"),
     "owns_its_own_data": ("for", "moderate"),
     "may_use_for_any_purpose": ("for", "weak"),
+    "shared_for_research": ("for", "weak"),
     "only_for_its_own_service": ("against", "strong"),
     "may_not_sell_or_share": ("against", "strong"),
     "customers_own_it": ("against", "moderate"),
@@ -32,7 +33,21 @@ RIGHTS_RULES = {
 BESIDE_THE_POINT = {
     "limits_users_or_buyers": "it limits users or buyers, not the company",
     "limits_a_side_product": "it is about a side product, not the main data",
+    "resells_data_of_others": "it passes on data of others, which proves no right of its own",
 }
+# The AI can miss these two, so code looks again before a sentence counts as a data licence.
+FROM_OTHERS = re.compile(
+    r"\bresell(?:er|s|ing)\b"
+    r"|\b(?:from|of|by) (?:our |its |various |several )?(?:third[- ]part\w+|other|outside)"
+    r"(?: data)?(?: (?:provider|source|vendor|supplier|publisher|compan)\w*)?",
+    re.IGNORECASE,
+)
+PAID_ACCESS = re.compile(r"\bAPIs?\b|\bpric(?:e|es|ing)\b|\bplans?\b|\bsubscri", re.IGNORECASE)
+THE_DATA = re.compile(
+    r"\bdata(?:sets?|base)?\b|\brecords\b|\bcontent\b|\bimage(?:s|ry)\b|\barchives?\b"
+    r"|\brecordings\b|\bfootage\b",
+    re.IGNORECASE,
+)
 
 
 class FoundFact(llm.Answer):
@@ -47,10 +62,12 @@ class FoundFact(llm.Answer):
         Literal[
             "limits_users_or_buyers",
             "limits_a_side_product",
+            "resells_data_of_others",
             "licenses_data_now",
             "may_license_records",
             "owns_its_own_data",
             "may_use_for_any_purpose",
+            "shared_for_research",
             "only_for_its_own_service",
             "may_not_sell_or_share",
             "customers_own_it",
@@ -104,12 +121,17 @@ they get ("Licensee may not resell the data or train models with it").
   limits_a_side_product: it forbids something only for a test, trial, beta or side program ("exam \
 answers may not train other models"). A limit on the main product is not this, even if the \
 sentence calls the product by its name.
-  licenses_data_now: the company already licenses or sells data to others.
+  resells_data_of_others: it sells or passes on data that belongs to other companies.
+  licenses_data_now: the company already licenses or sells data to others. A paid API, a price list \
+or an offer on a data marketplace is this only if the quote says that customers get the data itself. \
+It proves a licence only for the data in it.
   may_license_records: the contract lets the company license, sell or commercially share records, \
 usually de-identified ones, with others.
   owns_its_own_data: the quote says that the company owns data from its own operations.
   may_use_for_any_purpose: the company may use de-identified records for any purpose, and the quote \
 does not say that others can get them.
+  shared_for_research: researchers or partners worked with its data, but the quote shows no sale and \
+no licence.
   only_for_its_own_service: the company may use the data only to provide or improve its own service \
 or its own AI, may share it only with affiliates and helpers for that, or is only a data processor.
   may_not_sell_or_share: the company itself may not, or promises not to, sell or share the data or let \
@@ -140,6 +162,12 @@ running today. Slogans and plans about AI are not timing. Against: an exclusive 
 promise not to sell or share data belongs under rights.
 - environment: could its software become a training environment for AI agents? For: complex \
 multi-step software with an API, a sandbox or public code. Against: no software of its own.
+
+KINDS OF DOCUMENT
+- papers: the summary of a study by researchers. "Data from" the company shows that it has such data, \
+and that it shared it for research. It is never more than that.
+- datasets: data that the company gives away to everybody. File it as evidence against \
+scarcity, but only for the data in it.
 
 ASSET: which data the quote is about.
 - customer_content: records, documents, code, messages, payments or transactions that customers, \
@@ -294,6 +322,8 @@ def check_facts(found: list[tuple[FoundFact, list[Signal]]]) -> Checked:
             checked.dropped.append((fact, "it is about website visitors, not the company's data"))
         elif fact.question == "rights" and fact.rights_rule in BESIDE_THE_POINT:
             checked.dropped.append((fact, BESIDE_THE_POINT[fact.rights_rule]))
+        elif problem := wrong_use(fact, signal.kind, quote):
+            checked.dropped.append((fact, problem))
         elif (key := (fact.question, fact.direction, fact.asset, quote.lower())) in seen:
             checked.dropped.append((fact, "the same quote was already used"))
         else:
@@ -302,14 +332,33 @@ def check_facts(found: list[tuple[FoundFact, list[Signal]]]) -> Checked:
     return checked
 
 
+def wrong_use(fact: FoundFact, kind: str, quote: str) -> str:
+    """What a sentence can never prove, whatever the AI made of it."""
+    if fact.question == "rights" and fact.rights_rule == "licenses_data_now":
+        if FROM_OTHERS.search(quote):
+            return BESIDE_THE_POINT["resells_data_of_others"]
+        if PAID_ACCESS.search(quote) and not THE_DATA.search(quote):
+            return "it sells access, but does not say that customers get the data"
+    if kind == "datasets" and (fact.question, fact.direction) != ("scarcity", "against"):
+        return "a free dataset only shows that this data is not scarce"
+    return ""
+
+
 def make_fact(number: int, found: FoundFact, signal: Signal, quote: str) -> Fact:
-    direction, strength = found.direction, found.strength
+    direction, strength, rule = found.direction, found.strength, None
     if found.question == "rights":
         # A kind of rule that we do not know stays a hint, whatever the AI thinks of it.
-        direction, strength = RIGHTS_RULES.get(found.rights_rule, (direction, "weak"))
+        rule = found.rights_rule
+        if signal.kind == "papers" and rule in ("licenses_data_now", "may_license_records"):
+            rule = "shared_for_research"  # Researchers do not know what the company may license.
+        direction, strength = RIGHTS_RULES.get(rule, (direction, "weak"))
     anyone_can_collect = found.origin == "public_web" and found.question in ("data", "scarcity")
     if anyone_can_collect and direction == "for":
         strength = "weak"
+    if signal.kind == "papers":
+        strength = "weak"
+    if signal.kind == "datasets" and strength == "strong":
+        strength = "moderate"  # One free dataset is rarely everything that a company has.
     return Fact(
         number=number,
         question=found.question,
@@ -323,6 +372,7 @@ def make_fact(number: int, found: FoundFact, signal: Signal, quote: str) -> Fact
         day=read_day(found.event_date) or (signal.published_at and signal.published_at.date()),
         asset=found.asset,
         signal_id=signal.id,
+        rule=rule or "",
     )
 
 

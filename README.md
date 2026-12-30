@@ -100,6 +100,24 @@ A verdict says whether a company is worth a conversation. The LH2 match says whi
 - **The priority is set by code.** A no to one of the first two criteria means LOW. If one of them is unknown, the priority is UNKNOWN. Otherwise a yes adds one point, a no takes one away, and three points mean HIGH, fewer MEDIUM.
 - **The similar LH2 example.** The AI can only pick a number from a fixed list of nine datasets in LH2's public catalog. LH2 names no partner, client or deal in public, so the agent does not name one either.
 
+### Proof that a company shared data before
+
+The agent also looks for public traces of an earlier data deal. They cost no extra AI answer, because they are read together with the other pages.
+
+- **The company's own pages.** Code opens its data processing agreement, its page about data licensing and its prices, even if the AI passes over them. A paid API counts only if a quote says that customers get the data. A company that resells data of others proves no right of its own.
+- **Research papers**, through the free interface of Europe PMC. A paper that used "data from" the company is a weak hint and no licence. The paper must name exactly this company: "Proton data" is physics.
+- **Open datasets**, through the free interface of Hugging Face, and only from an account that the company's own website links to. Data that everybody can download counts against Scarcity.
+- **Two badges, set by code.** "Already licenses data" needs a checked quote from a contract, a filing or the company's website, about the same data as the verdict. "Shared data before" means research or partners. A click shows the quote. A badge never changes a verdict, and there is none for "found nothing".
+- **The other side of a badge.** LH2 looks for data that was never sold before. A company that already licenses its data fails that criterion, and the page says so.
+
+| Left out | Why |
+| --- | --- |
+| Datarade | It refuses bots, also for its `robots.txt` |
+| AWS Data Exchange | The site terms of AWS forbid robots and data mining, and `robots.txt` closes the search |
+| Snowflake Marketplace | `robots.txt` allows it, but the site terms forbid robots and scrapers |
+| Kaggle | Its terms forbid automated reading |
+| OpenAlex | Allowed, but without a key it gives only a small daily budget that is shared by address |
+
 ### Four decisions I would defend
 
 - **Rights are weighed per kind of data.** A company can own its lab data and only store its customers' files. Owning the first says nothing about the second. A contract about specific data also beats a general statement such as "we license data".

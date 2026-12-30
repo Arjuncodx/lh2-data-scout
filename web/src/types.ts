@@ -11,6 +11,15 @@ export interface Company {
   recommendation: string;
   follow_up_question: string;
   lh2_priority: Match['priority'] | null;
+  badge: Badge | null;
+}
+
+export interface Badge {
+  name: string;
+  means: string;
+  quote: string;
+  place: string;
+  link: string;
 }
 
 export interface Fact {

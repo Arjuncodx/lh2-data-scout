@@ -1,6 +1,6 @@
-import { type CSSProperties, type ReactNode, useState } from 'react';
+import { type CSSProperties, type ReactNode, useId, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { Pen } from './types';
+import type { Badge, Pen as Side } from './types';
 
 export const VERDICTS: Record<string, { word: string; look: string; means: string }> = {
   PURSUE: { word: 'Pursue', look: 'pursue', means: 'Worth a first conversation now' },
@@ -67,13 +67,38 @@ export function Footer() {
   );
 }
 
-export function Pen({ mark, children }: { mark: Pen; children: ReactNode }) {
+export function Pen({ mark, children }: { mark: Side; children: ReactNode }) {
   return <mark className={mark}>{children}</mark>;
 }
 
 /** A verdict or an answer: a coloured dot and the word. */
 export function Tag({ look, children }: { look: string; children: ReactNode }) {
   return <span className={`tag ${look}`}>{children}</span>;
+}
+
+/** A company that already gave data to others. A click shows the sentence that proves it. */
+export function Shared({ badge }: { badge: Badge }) {
+  const id = useId();
+  return (
+    <>
+      <button type="button" className="shared" popoverTarget={id}>
+        {badge.name}
+      </button>
+      <div id={id} popover="auto" className="shared-proof" role="dialog" aria-label={badge.name}>
+        <h3>{badge.name}</h3>
+        <blockquote>
+          <Pen mark="for">{badge.quote}</Pen>
+        </blockquote>
+        <p className="small">
+          {badge.place}: <Outside href={badge.link}>open the page</Outside>
+        </p>
+        <p>{badge.means}</p>
+        <button type="button" className="quiet" popoverTarget={id} popoverTargetAction="hide">
+          Close
+        </button>
+      </div>
+    </>
+  );
 }
 
 export function Meter({ at, look }: { at: number; look: string }) {

@@ -12,7 +12,7 @@ MAX_TEXT = 90_000
 class Signal:
     """One saved page, job post or headline, or an honest note that we could not get it."""
 
-    kind: str  # website, privacy, terms, filing, jobs or news
+    kind: str  # website, privacy, terms, filing, jobs, news, papers or datasets
     url: str
     status: str  # ok, empty, blocked or failed
     text: str = ""

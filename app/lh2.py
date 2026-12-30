@@ -213,6 +213,12 @@ def check(match: Match, quotes: dict[int, str]) -> dict:
     }
 
 
+def already_sold(match: dict, fact: int) -> None:
+    """LH2 looks for data that was never sold. A checked quote about a sale settles that question."""
+    match["criteria"]["unsold"] = {"answer": "no", "facts": [fact]}
+    match["priority"] = priority({key: part["answer"] for key, part in match["criteria"].items()})
+
+
 def priority(answers: dict[str, str]) -> str:
     """Set by code. A yes adds one point, a no takes one away, and an unknown does neither."""
     core = [answers[key] for key in CORE]

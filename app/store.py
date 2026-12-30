@@ -111,6 +111,9 @@ CREATE TABLE IF NOT EXISTS facts (
     PRIMARY KEY (verdict_id, number)
 );
 
+-- The kind of contract rule. Older facts have none.
+ALTER TABLE facts ADD COLUMN IF NOT EXISTS rule text NOT NULL DEFAULT '';
+
 -- Where a company and the people in its data are, for the list of laws. Each with its quote.
 CREATE TABLE IF NOT EXISTS places (
     verdict_id bigint PRIMARY KEY REFERENCES verdicts ON DELETE CASCADE,
@@ -363,8 +366,8 @@ def save_verdict(
         for fact in facts:
             conn.execute(
                 "INSERT INTO facts (verdict_id, number, signal_id, question, direction, strength, "
-                "asset, quote, claim, day, struck) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "asset, quote, claim, day, struck, rule) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     verdict_id,
                     fact.number,
@@ -377,6 +380,7 @@ def save_verdict(
                     fact.claim,
                     fact.day,
                     struck.get(fact.number, ""),
+                    fact.rule,
                 ),
             )
         finish_job(conn, job)

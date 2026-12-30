@@ -1,6 +1,6 @@
 import { type CSSProperties, type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react';
 import photo from './paper.jpg';
-import { Footer, Header, Meter, ORDER, Outside, Tag, VERDICTS, withMotion } from './shared';
+import { Footer, Header, Meter, ORDER, Outside, Shared, Tag, VERDICTS, withMotion } from './shared';
 import type { Company, Example, HomeData } from './types';
 
 const isWorking = (company: Company) => ['Queued', 'Researching'].includes(company.status);
@@ -200,6 +200,7 @@ function Row({ company }: { company: Company }) {
           <Meter at={score} look={verdict.look} />
         </span>
       </a>
+      {company.badge && <Shared badge={company.badge} />}
     </li>
   );
 }

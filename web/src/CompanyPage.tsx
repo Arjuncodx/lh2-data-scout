@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Chat } from './Chat';
 import { LawCheck } from './LawCheck';
-import { Copy, Footer, Header, Meter, Outside, Pen, Tag, VERDICTS } from './shared';
+import { Copy, Footer, Header, Meter, Outside, Pen, Shared, Tag, VERDICTS } from './shared';
 import type { CompanyData, Dossier, Fact, Match } from './types';
 
 const BUYERS = { IN: 'India', US: 'United States', EU: 'European Union', GB: 'United Kingdom', CN: 'China' };
@@ -27,6 +27,7 @@ export function CompanyPage({ data }: { data: CompanyData }) {
               {d && (
                 <p className="verdict">
                   <Tag look={look}>{d.verdict.word}</Tag>
+                  {company.badge && <Shared badge={company.badge} />}
                 </p>
               )}
               <h1>{company.name}</h1>

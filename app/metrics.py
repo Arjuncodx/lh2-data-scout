@@ -17,7 +17,7 @@ MAX_MEANING = 300
 MAX_PROOF = 4
 POINTS = {"strong": 10, "moderate": 6, "weak": 3}
 # These sources only hint at what a company may do. A contract or an official page can prove it.
-HINTS = {"jobs", "news"}
+HINTS = {"jobs", "news", "papers", "datasets"}
 READY = [
     {
         "name": "Others may train AI on it",

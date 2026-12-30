@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import httpx
 from playwright.async_api import async_playwright
 
-from app import feeds, filings, llm, research
+from app import feeds, filings, llm, research, sharing
 from app.evidence import Signal, mentions
 from app.pages import BOT_NAME, MAX_REPORT_BYTES, SiteReader, same_site
 from app.safety import SafeProxy
@@ -21,6 +21,8 @@ MAX_BYTES = 15_000_000
 NO_NEWS_SEARCH = "news: the news search did not answer"
 NO_FILINGS = "filing: the SEC did not answer"
 NO_JOBS = "jobs: job boards did not answer"
+NO_PAPERS = "papers: the library of papers did not answer"
+NO_DATASETS = "datasets: the dataset library did not answer"
 
 
 class TooLarge(httpx.HTTPError):
@@ -63,13 +65,21 @@ async def collect(name: str, domain: str) -> Findings:
         filing = asyncio.create_task(
             within(FEED_SECONDS, filings.read_filings(client, name), NO_FILINGS)
         )
+        papers = asyncio.create_task(
+            within(FEED_SECONDS, sharing.find_papers(client, name, domain), NO_PAPERS)
+        )
         findings, reader = await read_web(client, proxy.url, name, domain, headlines, filing)
         # The site comes first, because it links to the company's own job board.
         addresses = [*reader.links, *reader.embeds] if reader else []
-        findings.signals += await within(
-            FEED_SECONDS, feeds.read_jobs(client, name, domain, addresses), NO_JOBS
-        )
-        findings.signals += await filing
+        for found in await asyncio.gather(
+            within(FEED_SECONDS, feeds.read_jobs(client, name, domain, addresses), NO_JOBS),
+            within(
+                FEED_SECONDS, sharing.find_datasets(client, name, domain, addresses), NO_DATASETS
+            ),
+            papers,
+            filing,
+        ):
+            findings.signals += found
     findings.signals += [signal for signal in await headlines if signal.status != "ok"]
     if not any(signal.kind == "news" for signal in findings.signals):
         count = len(await headlines)
@@ -148,7 +158,9 @@ async def research_site(
     links = reader.links if home.status == "ok" else {}
     found = [signal for signal in await headlines if signal.status == "ok"]
     pages, news = await research.plan_deeper(name, known, reader.signals, links, found)
-    await reader.read_all(pages + [("news", item.url) for item in news])
+    # Code adds the pages about data deals that the AI passed over, so they never depend on its choice.
+    proof = research.pages_about_deals(links, home.url)
+    await reader.read_all(pages + proof + [("news", item.url) for item in news])
     add_headlines(reader.signals, news)
 
 

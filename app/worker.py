@@ -9,7 +9,21 @@ from datetime import UTC, datetime
 
 import psycopg
 
-from app import collect, extract, judge, lh2, llm, lookup, report, rules, score, sheet, store, sync
+from app import (
+    badges,
+    collect,
+    extract,
+    judge,
+    lh2,
+    llm,
+    lookup,
+    report,
+    rules,
+    score,
+    sheet,
+    store,
+    sync,
+)
 from app.evidence import Signal
 
 BUDGET_SECONDS = 240  # Vercel stops a request after 300 seconds; the rest is for the Sheet.
@@ -121,7 +135,11 @@ async def process(job: store.Job) -> None:
     checked = await extract.extract_facts(name, domain, identity, signals)
     result = await judge.judge(name, identity, checked.facts, datetime.now(UTC).date())
     result.models["reader"] = checked.reader
+    badge = badges.find(checked.facts, result.asset, result.struck)
+    if badge and badge["name"] == badges.LICENSES and result.lh2:
+        lh2.already_sold(result.lh2, badge["fact"])
     details = result.to_json() | {
+        "badge": badge,
         "identity": identity,
         "extracted": len(checked.facts) + len(checked.dropped),
         "dropped": [

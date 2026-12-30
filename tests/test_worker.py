@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from app import access, llm, lookup, main, worker
 from app.evidence import Signal
 from app.sync import run_sync
-from tests.conftest import HOLDS
+from tests.conftest import HOLDS, OWNS
 
 
 def work(*companies, sheet):
@@ -144,3 +144,21 @@ def test_a_pass_says_when_a_data_deal_could_have_been_missed():
     assert "could not be checked" in worker.honest_note([site, silent], "PASS")
     assert worker.honest_note([site, silent], "EXPLORE") == ""
     assert worker.honest_note([site], "PASS") == ""
+
+
+def test_a_company_that_already_licenses_its_data_gets_a_badge(
+    database, fake_sheet, web, clever_ai
+):
+    clever_ai.answers["FoundFacts"]["facts"][1]["rights_rule"] = "licenses_data_now"
+    (row,), _ = work(("Acme", "acme.com"), sheet=fake_sheet)
+    client = TestClient(main.app)
+    (company,) = client.get("/api/companies").json()
+    badge = company["badge"]
+    assert (badge["name"], badge["quote"]) == ("Already licenses data", OWNS)
+    assert badge["link"].startswith("https://acme.com/terms")
+    assert row["Verdict"] == "PURSUE"  # The same as without the badge.
+    saved = client.get("/api/companies/1").json()["report"]["lh2"]["criteria"]["unsold"]
+    assert saved == {"answer": "no", "facts": [2]}
+    # Results from before the badge existed stay readable.
+    database.execute("UPDATE verdicts SET report = report - 'badge'")
+    assert client.get("/api/companies").json()[0]["badge"] is None

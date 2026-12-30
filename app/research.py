@@ -29,6 +29,20 @@ BUSINESS = re.compile(
     re.IGNORECASE,
 )
 
+# The words of an address or a link that promise proof about a data deal, best first.
+DEAL_PAGES: list[tuple[str, re.Pattern]] = [
+    ("terms", re.compile(r"data[-_ /]?process(?:ing)?[-_ ]?(?:agreement|addendum)|\bdpa\b")),
+    (
+        "website",
+        re.compile(
+            r"\bdata[-_ ](?:licens\w+|partner\w*|marketplace|exchange|feeds?|products?"
+            r"|as[-_ ]a[-_ ]service)\b|\blicens\w+[-_ ](?:our[-_ ])?data\b"
+            r"|\b(?:snowflake|aws|datarade)[-_ ](?:data[-_ ])?(?:marketplace|exchange)\b"
+        ),
+    ),
+    ("website", re.compile(r"\bdata[-_ ]api\b|\bapi[-_ /](?:pricing|plans)\b|\bpricing\b")),
+]
+
 Kind = Literal["website", "privacy", "terms"]
 
 
@@ -130,6 +144,24 @@ async def plan_deeper(
     plan, _ = await llm.ask(llm.READERS, SYSTEM, prompt, DeeperPlan)
     wanted = [headlines[n] for n in dict.fromkeys(plan.news) if 0 <= n < len(headlines)]
     return chosen(plan.pages, numbered)[:DEEPER_PAGES], wanted[:NEWS_TO_OPEN]
+
+
+def pages_about_deals(links: dict[str, str], home: str) -> list[tuple[str, str]]:
+    """One page of each sort on the company's own website: its data agreement, its offer, its prices.
+
+    The reader opens no address twice, so a page that the AI chose as well costs nothing.
+    """
+    found = []
+    for kind, words in DEAL_PAGES:
+        fitting = [
+            url
+            for url, text in links.items()
+            if same_site(home, url) and words.search(f"{urlsplit(url).path} {text}".lower())
+        ]
+        if fitting:
+            # The shortest address is the general page, not one region or one old version of it.
+            found.append((kind, min(fitting, key=lambda url: (url.count("/"), len(url)))))
+    return found
 
 
 def pick_links(links: dict[str, str], read: set[str]) -> list[tuple[str, str]]:

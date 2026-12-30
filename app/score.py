@@ -14,10 +14,12 @@ SOURCE = {
     "filing": {"data": 1.0, "rights": 0.8, "scarcity": 0.8, "compliance": 0.8, "timing": 1.0},
     "jobs": {"data": 0.8, "rights": 0.2, "scarcity": 0.5, "compliance": 0.5, "timing": 1.0},
     "news": {"data": 0.6, "rights": 0.4, "scarcity": 0.6, "compliance": 0.4, "timing": 1.0},
+    "papers": {"data": 0.6, "rights": 0.2, "scarcity": 0.4, "compliance": 0.4, "timing": 0.3},
+    "datasets": {"data": 0.6, "rights": 0.2, "scarcity": 1.0, "compliance": 0.4, "timing": 0.3},
 }
 SOURCE["privacy"] = SOURCE["terms"] = SOURCE["legal"]
 CONTRACTS = {"terms", "privacy", "legal", "filing"}
-NO_PROOF_OF_RIGHTS = {"jobs", "news"}
+NO_PROOF_OF_RIGHTS = {"jobs", "news", "papers", "datasets"}
 BLOCKERS = ("data", "rights", "scarcity")  # Each of these alone can end a deal.
 
 # A company can hold several kinds of data, each with its own owner. Data, Rights and Scarcity
@@ -48,6 +50,7 @@ class Fact:
     day: date | None = None
     asset: str = "whole_company"
     signal_id: int = 0
+    rule: str = ""  # For the question rights: the kind of rule, named in extract.py.
 
     @property
     def label(self) -> str:
