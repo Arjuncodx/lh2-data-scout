@@ -93,6 +93,31 @@ async def test_data_that_a_company_refuses_is_not_data_that_it_has(saved_ai):
     assert [kind["value"] for kind in found["kinds"]] == ["financial"]
 
 
+def test_a_definition_in_a_contract_is_not_data_that_a_company_has():
+    definition = "“Sensitive Data” means (a) genetic data, data concerning health, (b) trade union"
+    lists = "Categories include name, location and email address"
+    holds = "We store the GPS location of 40,000 trucks and the medical history of drivers"
+    text = f"{definition}. {lists}. {holds}."
+    url = "https://a.com"
+
+    def saved(*kinds):
+        found = [{"value": value, "quote": quote, "url": url} for value, quote in kinds]
+        return {"company": None, "people": [], "kinds": found}
+
+    def kept(places, facts=()):
+        pages = [{"url": url, "text": text}]
+        return [k["value"] for k in rules.only_held(places, facts, pages)["kinds"]]
+
+    legal = saved(("health", "data concerning health"), ("location", "name, location and email"))
+    assert kept(legal) == []
+    real = saved(("health", "medical history of drivers"), ("location", "GPS location of 40,000"))
+    assert kept(real) == ["health", "location"]
+    fact = {"question": "data", "direction": "for", "url": url, "struck": ""}
+    paid = fact | {"quote": "“Transaction Data” refers to data in relation to transactions"}
+    assert kept(legal, [paid]) == ["financial"]
+    assert kept(legal, [paid | {"struck": "wrong"}, paid | {"direction": "against"}]) == []
+
+
 def proof(direction, strength):
     return {"direction": direction, "strength": strength}
 

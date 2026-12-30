@@ -85,6 +85,25 @@ CLUES = [
 ]
 # "We do not want data concerning health" is no proof that a company has it.
 REFUSED = re.compile(r"\b(?:not|never|nor|prohibit\w*|forbid\w*|without|delete)\b", re.IGNORECASE)
+# "Sensitive Data means ..." and the EU's list of special kinds stand in the contract of every
+# company. They explain a word and say nothing about the data of this one.
+DEFINED = re.compile(
+    r"[\"”]\s*(?:means|refers to|has the meaning)|racial or ethnic origin|trade union|"
+    r"political opinions|as defined (?:in|under|by)",
+    re.IGNORECASE,
+)
+# The word "location" in a list can be a city. The rule on bulk data is about exact positions.
+POSITION = re.compile(
+    r"\bgps\b|geo-?locat|precise|exact|coordinates|latitude|real[- ]time|track", re.IGNORECASE
+)
+# What a verified fact about the company's own business says in plain words needs no AI.
+PLAIN = {
+    "financial": re.compile(
+        r"\btransaction data\b|\bpayment (?:data|records|transactions|cards?)\b|\bbank accounts?\b",
+        re.IGNORECASE,
+    ),
+    "health": re.compile(r"\b(?:patient|medical|health) records\b", re.IGNORECASE),
+}
 QUESTION = (
     "Where is the company based, headquartered, located, office address, governing law of the state "
     "or country? Where do its patients, users, customers live? Which personal information, health, "
@@ -163,17 +182,41 @@ async def find_places(name: str, facts: list[dict], pages: list[dict]) -> dict:
         value = item.kind if isinstance(item, Kind) else item.country.strip().upper()
         if quote is None or (isinstance(item, Place) and len(value) != 2):
             return None
-        if isinstance(item, Kind) and REFUSED.search(sentence_around(quote, text)):
-            return None
         return {"value": "GB" if value == "UK" else value, "quote": quote, "url": url}
 
     people = [place for place in map(proven, found.people) if place]
     kinds = [kind for kind in map(proven, found.kinds) if kind]
-    return {
+    places = {
         "company": proven(found.company),
         "people": list({place["value"]: place for place in people}.values()),
-        "kinds": list({kind["value"]: kind for kind in kinds}.values()),
+        "kinds": kinds,
     }
+    return only_held(places, facts, pages)
+
+
+def only_held(places: dict, facts: list[dict], pages: list[dict]) -> dict:
+    """Keeps the kinds of data that the company really has. Works on a saved answer too."""
+    kinds = {}
+    for kind in places["kinds"]:
+        text = next(
+            (p["text"] for p in pages if p["url"] == kind["url"] and kind["quote"] in p["text"]),
+            kind["quote"],
+        )
+        sentence = sentence_around(kind["quote"], text)
+        if REFUSED.search(sentence) or DEFINED.search(sentence):
+            continue
+        if kind["value"] == "location" and not POSITION.search(sentence):
+            continue
+        kinds.setdefault(kind["value"], kind)
+    for fact in facts:
+        if fact["question"] != "data" or fact["direction"] != "for" or fact.get("struck"):
+            continue
+        for value, words in PLAIN.items():
+            if words.search(fact["quote"]):
+                kinds.setdefault(
+                    value, {"value": value, "quote": fact["quote"], "url": fact["url"]}
+                )
+    return places | {"kinds": list(kinds.values())}
 
 
 def sentence_around(quote: str, text: str) -> str:
