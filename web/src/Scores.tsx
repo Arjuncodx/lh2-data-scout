@@ -207,10 +207,10 @@ export function Scores({ data }: { data: ScoresData }) {
           </section>
         )}
         {waiting.length > 0 && !verdict && (
-          <section className="band still" aria-labelledby="waiting">
+          <section className="band still queue" aria-labelledby="waiting">
             <img src={waitingPicture} alt="" width="640" height="457" loading="lazy" />
             <div>
-              <h2 className="title" id="waiting">
+              <h2 id="waiting">
                 {waiting.length} {waiting.length === 1 ? 'company waits' : 'companies wait'} for a verdict
               </h2>
               <p className="small">The agent works through them by itself, as fast as the free AI limits allow.</p>
