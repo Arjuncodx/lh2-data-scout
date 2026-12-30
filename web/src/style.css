@@ -237,6 +237,15 @@ table { border-collapse: collapse; width: 100%; }
 .panel-top h2 { font-size: 1.5rem; letter-spacing: -.025em; }
 @keyframes slide { from { transform: translateX(3rem); opacity: 0; } }
 
+/* The finder */
+.examples, .wait { margin-top: 1.25rem; }
+.found { margin: 2rem 0 0; border-top: 1.5px solid var(--green); }
+.found > li { display: grid; grid-template-columns: minmax(12rem, 1fr) 2.4fr; gap: .75rem 2rem; padding: 1.25rem 0; border-bottom: 1px solid var(--line); }
+.found label { display: flex; gap: .75rem; align-items: baseline; font-size: 1.25rem; font-weight: 750; letter-spacing: -.02em; line-height: 1.2; cursor: pointer; }
+.found input { width: 1.15rem; height: 1.15rem; flex: none; accent-color: var(--green); transform: translateY(.12rem); }
+.found blockquote { margin: .5rem 0; font-size: 1.0625rem; }
+.found + .run + .small { margin-top: 1.5rem; }
+
 /* The scorecard */
 .scores-top { display: flex; flex-wrap: wrap; gap: 1rem 3rem; justify-content: space-between; align-items: end; padding: clamp(2rem, 5vw, 4rem) var(--edge) 2rem; }
 .scores-top h1 { font-size: clamp(2.6rem, 6vw, 4.75rem); }
@@ -276,7 +285,7 @@ table { border-collapse: collapse; width: 100%; }
 .add input, .add textarea { font-weight: 400; width: 100%; }
 
 @media (max-width: 62rem) {
-  main > .hero, .cover, .answer, .how, .question, .scorecard, .add { grid-template-columns: minmax(0, 1fr); }
+  .found > li, main > .hero, .cover, .answer, .how, .question, .scorecard, .add { grid-template-columns: minmax(0, 1fr); }
   .hero img { min-height: 0; height: 20rem; border: 0; border-top: 1.5px solid var(--green); }
   .laws > li { grid-template-columns: minmax(0, 1fr); }
   .laws .effect { justify-self: start; }

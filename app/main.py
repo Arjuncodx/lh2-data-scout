@@ -19,6 +19,7 @@ from fastapi.templating import Jinja2Templates
 from app import (
     access,
     chat,
+    finder,
     llm,
     metrics,
     passages,
@@ -36,10 +37,12 @@ SECONDS_BETWEEN_CLICKS = 120  # Anybody can press the button, so it works only t
 QUESTIONS_PER_MINUTE = 20  # The chat is open to anybody, and the AI calls are limited.
 QUESTIONS_PER_DAY = 400
 CHAT_SECONDS = 45
+FINDER_SECONDS = 70
 MESSAGES = {
     "started": "The agent read the Sheet and is working on what is new. This page updates itself.",
     "nothing": "The agent read the Sheet. Everything in it is already checked.",
     "sheet": "The Google Sheet did not answer. The next scheduled run tries again.",
+    "missing": "This company is not in the Sheet any more.",
     "wait": "A run started less than two minutes ago. Please wait a moment.",
 }
 HEADERS = {
@@ -108,10 +111,13 @@ def show_companies(request: Request, message: str = "") -> HTMLResponse:
 
 
 @app.get("/company/{company_id}", response_class=HTMLResponse)
-def show_company(request: Request, company_id: int) -> HTMLResponse:
+def show_company(request: Request, company_id: int) -> Response:
     with store.connect() as conn:
         make_ready(conn)
-        result, facts, sources = find_company(conn, company_id)
+        try:
+            result, facts, sources = find_company(conn, company_id)
+        except HTTPException:
+            return RedirectResponse("/?message=missing", status_code=303)
         pages = store.read_pages_of_facts(conn, result["verdict_id"] or 0)
         places = store.read_places(conn, result["verdict_id"] or 0)
     for fact in facts:
@@ -208,6 +214,11 @@ def show_chat(request: Request, company: int | None = None) -> HTMLResponse:
     return show(request, "ask", "Ask about a company | LH2 Data Scout", data)
 
 
+@app.get("/find", response_class=HTMLResponse)
+def show_finder(request: Request) -> HTMLResponse:
+    return show(request, "find", "Find companies | LH2 Data Scout", {"longest": finder.MAX_NEED})
+
+
 def from_our_page(request: Request) -> None:
     if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
         raise HTTPException(403, "Only our own page can do this")
@@ -269,6 +280,22 @@ def answer_question(
         "sentences": [show_sentence(sentence) for sentence in sentences],
         "next_questions": ideas or chat.FIRST_QUESTIONS,
     }
+
+
+@app.post("/api/find", dependencies=[Depends(from_our_page)])
+def find_new_companies(
+    need: Annotated[str, Body(min_length=3, max_length=finder.MAX_NEED, embed=True)],
+) -> dict:
+    """Companies that may hold the described data. Nothing is saved: a person picks from them."""
+    with store.connect() as conn:
+        make_ready(conn)
+        if not store.may_ask(conn, QUESTIONS_PER_MINUTE, QUESTIONS_PER_DAY):
+            raise HTTPException(429, "Too many questions at the moment")
+        known = {r["domain"]: r["company_id"] for r in store.read_results(conn) if r["domain"]}
+    try:
+        return asyncio.run(asyncio.wait_for(finder.suggest(need, known), FINDER_SECONDS))
+    except (llm.LLMUnavailable, TimeoutError) as error:
+        raise HTTPException(503, "The free AI limit is reached") from error
 
 
 @app.post("/api/metric", dependencies=[Depends(from_our_page)])

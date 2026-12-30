@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { Ask } from './Ask';
 import { CompanyPage } from './CompanyPage';
+import { Find } from './Find';
 import { Home } from './Home';
 import { Scores } from './Scores';
 import type { PageData } from './types';
@@ -19,6 +20,8 @@ function Page({ data }: { data: PageData }) {
       return <Scores data={data} />;
     case 'ask':
       return <Ask data={data} />;
+    case 'find':
+      return <Find longest={data.longest} />;
   }
 }
 
