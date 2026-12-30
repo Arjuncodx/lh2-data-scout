@@ -15,8 +15,7 @@ from app.quotes import find_quote, unquoted_amounts
 
 # Models of Groq only, because the few free calls of Gemini are for the research. The smallest one
 # explained quotes wrongly in our test, so it comes last.
-MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
-CHECKERS = ["qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
+CHECKERS = ["qwen/qwen3.8-27b", *llm.TALKERS]
 MAX_QUESTION = 300
 MAX_SENTENCES = 5
 FIRST_QUESTIONS = (
@@ -171,7 +170,7 @@ async def answer(
         + (f"Earlier questions in this chat:\n{before}\n" if before else "")
         + f"<question>\n{question}\n</question>"
     )
-    reply, model = await llm.ask(MODELS, SYSTEM, prompt, Reply)
+    reply, model = await llm.ask(llm.TALKERS, SYSTEM, prompt, Reply)
     proven = await second_opinion(prove(reply, sources), model)
     return proven, [text[:120] for text in reply.next_questions[:3]]
 

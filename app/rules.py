@@ -153,7 +153,7 @@ async def find_places(name: str, facts: list[dict], pages: list[dict]) -> dict:
         f'<source number="{number}">\n{text.replace("</source", "(/source")}\n</source>'
         for number, (_, text) in enumerate(sources)
     )
-    found, _ = await llm.ask(llm.CHALLENGERS, PROMPT, f"Company: {name}\n\n{shown}", Found)
+    found, _ = await llm.ask(llm.TALKERS, PROMPT, f"Company: {name}\n\n{shown}", Found)
 
     def proven(item) -> dict | None:
         if item is None or not 0 <= item.source < len(sources):

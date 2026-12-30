@@ -79,7 +79,7 @@ async def measure(company: str, name: str, means: str, sources: list[Source]) ->
         f"Company: {company}\n\n{shown}\n\n<metric>\n{name}\n"
         f"Full points if: {means or name}\n</metric>"
     )
-    answer, _ = await llm.ask(llm.CHALLENGERS, PROMPT, prompt, Search)
+    answer, _ = await llm.ask(llm.TALKERS, PROMPT, prompt, Search)
     proof = []
     for found in answer.proof:
         if not 0 <= found.source < len(sources):

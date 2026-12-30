@@ -58,7 +58,7 @@ async def test_only_companies_with_a_working_website_are_suggested(sites, saved_
         "Claims Desk": (True, "", 4),
         "Closed Clinic": (False, "", None),  # robots.txt asks us to stay away, so nobody looked.
     }
-    assert answer["left_out"] == 3
+    assert answer["left_out"] == 2  # Two websites were dead or belong to somebody else.
 
 
 @pytest.mark.parametrize(

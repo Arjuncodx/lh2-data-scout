@@ -24,6 +24,8 @@ JUDGES = [
     "gemini-3-flash-preview",
 ]
 CHALLENGERS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
+# For visitors of the website. Two companies in turn, so that the limit of one does not stop it.
+TALKERS = [CHALLENGERS[0], *READERS[:2], *CHALLENGERS[1:]]
 # A free model of OpenRouter with only 50 calls a day, so it is the last resort. The other free one
 # that we tried invented many quotes, so it is not used.
 SPARE = ["z-ai/glm-5.3:free"]
