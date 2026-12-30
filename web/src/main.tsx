@@ -1,5 +1,5 @@
 import '@fontsource-variable/newsreader/opsz.css';
-import '@fontsource-variable/schibsted-grotesk/index.css';
+import '@fontsource-variable/host-grotesk/index.css';
 import './style.css';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';

@@ -10,6 +10,7 @@ export interface Company {
   what_they_have: string;
   recommendation: string;
   follow_up_question: string;
+  lh2_priority: Match['priority'] | null;
 }
 
 export interface Fact {
@@ -159,9 +160,22 @@ export interface Suggestion {
   known: number | null;
 }
 
+export interface Example {
+  company: Company;
+  fact: Pick<Fact, 'quote' | 'before' | 'after' | 'link' | 'site' | 'kind_name' | 'claim'>;
+  read: number;
+  extracted: number;
+  dropped: number;
+  struck: number;
+  used: number;
+  models: Dossier['models'];
+  score: number;
+}
+
 export interface HomeData {
   page: 'home';
   companies: Company[];
+  example: Example | null;
   message: string | null;
   last_run: string;
 }

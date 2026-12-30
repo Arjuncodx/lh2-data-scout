@@ -7,6 +7,7 @@ from app import lh2, report
 from app.score import EXPLORE, PASS, PURSUE, UNSURE, WEIGHTS
 
 CONTEXT = 320  # How much of the saved page to show around a quote.
+MAX_EXAMPLE = 240  # A longer sentence does not fit on the first page.
 VERDICTS = {
     PURSUE: {"word": "Pursue", "mark": "for", "means": "Worth a first conversation now"},
     EXPLORE: {
@@ -140,6 +141,33 @@ def dossier(result: dict, facts: list[dict], signals: list[dict]) -> dict:
         "models": saved["models"],
         "has_picture": any(signal["has_picture"] for signal in signals),
         "brief": brief(result, judgment),
+    }
+
+
+def example(result: dict, facts: list[dict], signals: list[dict]) -> dict | None:
+    """One sentence that carries a verdict, on its page, and what the checks did with the rest."""
+    whole = dossier(result, facts, signals)
+    proof = [
+        fact
+        for question in whole["questions"]
+        for side, shown in question["sides"]
+        for fact in shown
+        if side == "for" and fact["counted"] and len(fact["quote"]) <= MAX_EXAMPLE
+    ]
+    if not proof:
+        return None
+    best = max(proof, key=lambda f: (report.STRENGTH[f["strength"]], f["question"] == "data"))
+    kept = ("quote", "before", "after", "link", "site", "kind_name", "claim")
+    return {
+        "company": company_line(result),
+        "fact": {key: best[key] for key in kept},
+        "read": whole["read"],
+        "extracted": whole["extracted"],
+        "dropped": len(whole["dropped"]),
+        "struck": len(whole["struck"]),
+        "used": whole["used"],
+        "models": whole["models"],
+        "score": whole["score"],
     }
 
 

@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Copy, Footer, Header, Outside, Pen, post } from './shared';
 import type { Suggestion } from './types';
 
@@ -27,6 +27,16 @@ export function Find({ longest }: { longest: number }) {
       setState('failed');
     }
   }
+
+  // The first page can send its text here.
+  const asked = useRef(false);
+  useEffect(() => {
+    const wanted = sessionStorage.getItem('need');
+    if (!wanted || asked.current) return;
+    asked.current = true;
+    sessionStorage.removeItem('need');
+    find(wanted.slice(0, longest));
+  });
 
   const rows = found?.companies.filter(({ domain }) => picked.includes(domain)) ?? [];
   return (
@@ -117,11 +127,11 @@ export function Find({ longest }: { longest: number }) {
               </ul>
               {!found.companies.length && <p className="wait">No website could be confirmed. Describe it differently.</p>}
               {rows.length > 0 && (
-                <div className="run">
+                <div className="take">
                   <Copy text={rows.map(({ name, domain }) => `${name}\t${domain}`).join('\n')}>
                     {`Copy ${rows.length} for the Sheet`}
                   </Copy>
-                  <p>
+                  <p className="small">
                     Paste them under the last row, in the Company column. The website lands in the next column, and the
                     agent starts by itself.
                   </p>

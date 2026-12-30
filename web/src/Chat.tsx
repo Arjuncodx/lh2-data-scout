@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { RuleList } from './LawCheck';
-import { Outside, VERDICTS, lookOf, post } from './shared';
+import { Outside, Tag, VERDICTS, lookOf, post } from './shared';
 import type { Company, Reply } from './types';
 
 interface Turn {
@@ -75,9 +75,9 @@ export function Chat({ company, buyers, start, first = '', folders = [] }: Props
       {folders.length > 0 && !turns.length && (
         <div className="shelf">
           {folders.map((folder) => (
-            <button type="button" key={folder.id} className={lookOf(folder.verdict)} onClick={() => ask(folder.name)}>
+            <button type="button" key={folder.id} onClick={() => ask(folder.name)}>
               {folder.name}
-              <span>{VERDICTS[folder.verdict!].word}</span>
+              <Tag look={lookOf(folder.verdict)}>{VERDICTS[folder.verdict!].word}</Tag>
             </button>
           ))}
         </div>
@@ -91,7 +91,7 @@ export function Chat({ company, buyers, start, first = '', folders = [] }: Props
           ))}
         </div>
       )}
-      <div ref={end} />
+      <div ref={end} className="newest" />
       <form
         className="composer"
         onSubmit={(event: FormEvent) => {
@@ -159,8 +159,8 @@ function Answer({ reply }: { reply: Reply }) {
   if (reply.kind === 'insights' && company) {
     const verdict = VERDICTS[company.verdict!];
     return (
-      <div className={`insight ${verdict.look}`}>
-        <p className="word">{verdict.word}</p>
+      <div className="insight">
+        <Tag look={verdict.look}>{verdict.word}</Tag>
         {company.what_they_have ? (
           <>
             <p>{company.what_they_have}</p>
@@ -172,7 +172,7 @@ function Answer({ reply }: { reply: Reply }) {
         ) : (
           <p>No sentence on a public page could be verified, so there is no advice.</p>
         )}
-        <a href={link}>Open the folder of {company.name}</a>
+        <a href={link}>Open the page of {company.name}</a>
       </div>
     );
   }

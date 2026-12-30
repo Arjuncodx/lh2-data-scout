@@ -23,7 +23,7 @@ export function Ask({ data }: { data: AskData }) {
     <>
       <Header current="/ask" />
       <main id="main" className="talk">
-        <h1>{data.company ? `Ask about ${data.company.name}` : 'Ask the files'}</h1>
+        <h1>{data.company ? `Ask about ${data.company.name}` : 'Ask the evidence'}</h1>
         <p className="lead">
           Type a company name to see what we found, then keep asking. Every sentence comes with the quote it rests on. If
           the saved pages do not say it, the chat says so.

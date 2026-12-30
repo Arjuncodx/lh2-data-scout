@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Chat } from './Chat';
 import { LawCheck } from './LawCheck';
-import { Copy, Footer, Header, Outside, Pen, VERDICTS } from './shared';
+import { Copy, Footer, Header, Meter, Outside, Pen, Tag, VERDICTS } from './shared';
 import type { CompanyData, Dossier, Fact, Match } from './types';
 
 const BUYERS = { IN: 'India', US: 'United States', EU: 'European Union', GB: 'United Kingdom', CN: 'China' };
@@ -18,14 +18,18 @@ export function CompanyPage({ data }: { data: CompanyData }) {
     <>
       <Header current="" />
       <main id="main">
-        <header className={`opened ${look}`}>
-          <p className="tab">{company.name}</p>
-          <div className="cover">
+        <header className="cover">
+          <p className="crumb">
+            <a href="/">All companies</a>
+          </p>
+          <div className="cover-grid">
             <div>
-              <h1>
-                {company.name}
-                {d && <span>{d.verdict.word}</span>}
-              </h1>
+              {d && (
+                <p className="verdict">
+                  <Tag look={look}>{d.verdict.word}</Tag>
+                </p>
+              )}
+              <h1>{company.name}</h1>
               <p className="lead">
                 {d
                   ? (d.judgment.recommendation ??
@@ -34,25 +38,58 @@ export function CompanyPage({ data }: { data: CompanyData }) {
                     ? `We could not confirm which website belongs to ${company.name}. Type it in the Website column of the Sheet and the agent starts again.`
                     : `${company.status}. The verdict appears here when the research is finished.`}
               </p>
-              <p className="facts">
-                {company.domain && <Outside href={`https://${company.domain}`}>{company.domain}</Outside>}
-                {d && <span>Checked {d.checked}</span>}
-                {working && d && <span>Being checked again now</span>}
-              </p>
             </div>
             {d?.judgment.follow_up_question && (
-              <aside className="sheet">
+              <aside className="first">
                 <h2>Ask them this first</h2>
                 <p>{d.judgment.follow_up_question}</p>
-                <Copy text={d.judgment.follow_up_question}>Copy question</Copy>
-                <Copy text={d.brief}>Copy whole brief</Copy>
+                <div>
+                  <Copy text={d.judgment.follow_up_question}>Copy question</Copy>
+                  <Copy text={d.brief}>Copy whole brief</Copy>
+                </div>
               </aside>
             )}
           </div>
+          {d && (
+            <dl className="measures">
+              <div>
+                <dt>{d.is_pass ? 'How sure the blocker is' : 'Public proof'}</dt>
+                <dd>
+                  {d.score} <small>of 100</small>
+                </dd>
+              </div>
+              <div>
+                <dt>LH2 match</dt>
+                <dd>{!d.lh2 ? 'Not checked yet' : d.lh2.is_used ? PRIORITIES[d.lh2.priority][1] : 'Not used for a pass'}</dd>
+              </div>
+              <div>
+                <dt>Sources read</dt>
+                <dd>
+                  {d.read} <small>of {d.sources.length}</small>
+                </dd>
+              </div>
+              <div>
+                <dt>{working ? 'Checked, and again right now' : 'Checked'}</dt>
+                <dd>
+                  {d.checked}{' '}
+                  {company.domain && (
+                    <small className="site">
+                      <Outside href={`https://${company.domain}`}>{company.domain}</Outside>
+                    </small>
+                  )}
+                </dd>
+              </div>
+            </dl>
+          )}
+          {!d && company.domain && (
+            <p className="small domain">
+              <Outside href={`https://${company.domain}`}>{company.domain}</Outside>
+            </p>
+          )}
         </header>
         {d && (
           <>
-            <nav className="index" aria-label="Parts of this folder">
+            <nav className="index" aria-label="Parts of this page">
               <a href="#answer">Answer</a>
               {d.lh2 && <a href="#match">LH2 match</a>}
               <a href="#laws">Data laws</a>
@@ -123,9 +160,7 @@ function Refs({ numbers, facts }: { numbers: number[]; facts: Map<number, Fact> 
       </span>
       {fact && (
         <span className="peek">
-          <q className="quoted">
-            <Pen mark={fact.direction}>{fact.quote}</Pen>
-          </q>
+          <q className="quoted">{fact.quote}</q>
           <Outside href={fact.link}>
             {fact.kind_name} on {fact.site}
           </Outside>
@@ -138,40 +173,53 @@ function Refs({ numbers, facts }: { numbers: number[]; facts: Map<number, Fact> 
 function Answer({ d, facts }: { d: Dossier; facts: Map<number, Fact> }) {
   const { judgment } = d;
   return (
-    <section id="answer" className="answer">
-      <div>
-        {judgment.what_they_have && (
-          <>
-            <h2>What they have</h2>
-            <p className="big">{judgment.what_they_have}</p>
-            <h2>Who can license it</h2>
-            <p>{judgment.who_can_license_it}</p>
-            <h2>AI training by others</h2>
-            <p>
-              <Pen mark={d.training[0]}>{d.training[1]}</Pen>{' '}
-              {d.training[0] !== 'none' && <Refs numbers={judgment.ai_training.facts} facts={facts} />}
-            </p>
-            <h2>Why this answer</h2>
-            <ul className="reasons">
-              {judgment.reasons.map((reason) => (
-                <li key={reason.text}>
-                  {reason.text} <Refs numbers={reason.facts} facts={facts} />
-                </li>
-              ))}
-            </ul>
+    <>
+      {judgment.what_they_have && (
+        <section id="answer" className="part">
+          <header>
+            <h2 className="title">The answer</h2>
+            <p className="small">The numbers open the sentence behind each statement.</p>
+          </header>
+          <div>
+            <div className="block">
+              <h3>What they have</h3>
+              <p className="big">{judgment.what_they_have}</p>
+            </div>
+            <div className="block">
+              <h3>Who can license it</h3>
+              <p className="mid">{judgment.who_can_license_it}</p>
+            </div>
+            <div className="block">
+              <h3>AI training by others</h3>
+              <p className="mid">
+                <Tag look={d.training[0]}>{d.training[1]}</Tag>{' '}
+                {d.training[0] !== 'none' && <Refs numbers={judgment.ai_training.facts} facts={facts} />}
+              </p>
+            </div>
+            <div className="block">
+              <h3>Why this answer</h3>
+              <ul className="lines">
+                {judgment.reasons.map((reason) => (
+                  <li key={reason.text}>
+                    {reason.text} <Refs numbers={reason.facts} facts={facts} />
+                  </li>
+                ))}
+              </ul>
+            </div>
             {judgment.data_assets.length > 0 && (
-              <>
-                <h2>What data exists, and who owns it</h2>
-                <ul className="assets">
+              <div className="block">
+                <h3>What data exists, and who owns it</h3>
+                <ul className="lines assets">
                   {judgment.data_assets.map((asset) => (
                     <li key={asset.name}>
-                      <span>{asset.name}</span>
-                      <strong>{d.owners[asset.owner]}</strong>
-                      <Refs numbers={asset.facts} facts={facts} />
+                      <div>
+                        {asset.name} <Refs numbers={asset.facts} facts={facts} />
+                      </div>
+                      <span className="owner">{d.owners[asset.owner]}</span>
                     </li>
                   ))}
                 </ul>
-              </>
+              </div>
             )}
             {d.revised && (
               <p className="small">
@@ -179,57 +227,56 @@ function Answer({ d, facts }: { d: Dossier; facts: Map<number, Fact> }) {
                 the sentences.
               </p>
             )}
-          </>
-        )}
-      </div>
-      <aside>
-        <h2>{d.is_pass ? 'How sure the blocker is' : 'Public proof found'}</h2>
-        <p className="total">
-          <strong>{d.score}</strong> of 100
-        </p>
-        <p className="small">
-          {d.is_pass
-            ? 'A pass rests on its strongest blocker, not on the sum below.'
-            : 'How much of the five questions public pages answer. It is not the chance that a deal works.'}
-        </p>
-        <ul className="bars">
-          {d.questions.map((question) => (
-            <li key={question.key}>
-              <a href={`#${question.key}`}>
-                <span>{question.name}</span>
-                <span>
-                  {question.points} of {question.weight}
-                </span>
-                <span className="bar" style={{ width: `${(question.weight / 30) * 100}%` }}>
-                  <i className={question.mark} style={{ width: `${question.filled}%` }} />
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-        <p className="key">
-          <Pen mark="for">For a deal</Pen> <Pen mark="open">Disputed</Pen> <Pen mark="against">Against</Pen>
-        </p>
-        {judgment.would_change_my_mind?.length > 0 && (
-          <>
-            <h2>What would change this answer</h2>
-            <ul className="plain">
-              {judgment.would_change_my_mind.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </>
-        )}
-      </aside>
-    </section>
+          </div>
+        </section>
+      )}
+      <section id={judgment.what_they_have ? 'points' : 'answer'} className="part">
+        <header>
+          <h2 className="title">Five questions</h2>
+          <p className="small">
+            {d.is_pass
+              ? 'A pass rests on its strongest blocker, not on this sum.'
+              : 'How much of the five questions public pages answer. It is not the chance that a deal works.'}
+          </p>
+        </header>
+        <div>
+          <ul className="bars">
+            {d.questions.map((question) => (
+              <li key={question.key}>
+                <a href={`#${question.key}`}>
+                  <span>{question.name}</span>
+                  <span>
+                    {question.points} of {question.weight}
+                  </span>
+                  <Meter at={question.filled} look={question.mark} />
+                </a>
+              </li>
+            ))}
+          </ul>
+          <p className="small key">
+            <Tag look="for">For a deal</Tag> <Tag look="open">Disputed</Tag> <Tag look="against">Against</Tag>
+          </p>
+          {judgment.would_change_my_mind?.length > 0 && (
+            <div className="block">
+              <h3>What would change this answer</h3>
+              <ul className="lines">
+                {judgment.would_change_my_mind.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </section>
+    </>
   );
 }
 
 const PRIORITIES = {
-  HIGH: ['for', 'High priority'],
-  MEDIUM: ['open', 'Medium priority'],
-  LOW: ['against', 'Low priority'],
-  UNKNOWN: ['none', 'Priority not known yet'],
+  HIGH: ['for', 'High'],
+  MEDIUM: ['open', 'Medium'],
+  LOW: ['against', 'Low'],
+  UNKNOWN: ['none', 'Not known yet'],
 } as const;
 const ANSWERS = { yes: ['for', 'Yes'], no: ['against', 'No'], unknown: ['none', 'Not known'] } as const;
 
@@ -242,14 +289,17 @@ function source(url: string) {
 function MatchSection({ match, word, facts }: { match: Match; word: string; facts: Map<number, Fact> }) {
   const [mark, priority] = PRIORITIES[match.priority];
   return (
-    <section id="match">
-      <h2 className="title">LH2 match</h2>
-      <p className="lead">
-        <Pen mark={mark}>{priority}</Pen>{' '}
-        {match.is_used
-          ? 'It says who to contact first. It never changes the verdict.'
-          : `It is not used, because the verdict is ${word}.`}
-      </p>
+    <section id="match" className="part">
+      <header>
+        <h2 className="title">LH2 match</h2>
+        <Tag look={mark}>{priority}</Tag>
+        <p className="small">
+          {match.is_used
+            ? 'It says who to contact first. It never changes the verdict.'
+            : `It is not used, because the verdict is ${word}.`}
+        </p>
+      </header>
+      <div>
       <table className="match">
         <thead>
           <tr>
@@ -263,7 +313,7 @@ function MatchSection({ match, word, facts }: { match: Match; word: string; fact
             <tr key={part.key}>
               <td>{part.name}</td>
               <td>
-                <Pen mark={ANSWERS[part.answer][0]}>{ANSWERS[part.answer][1]}</Pen>
+                <Tag look={ANSWERS[part.answer][0]}>{ANSWERS[part.answer][1]}</Tag>
                 {part.key === 'field' && part.answer !== 'unknown' && `, ${match.field}`}{' '}
                 <Refs numbers={part.facts} facts={facts} />
               </td>
@@ -281,51 +331,60 @@ function MatchSection({ match, word, facts }: { match: Match; word: string; fact
         </tbody>
       </table>
       {match.example ? (
-        <p>
-          Most similar: <strong>{match.example.name}</strong>. {match.example.what} {match.why_similar}{' '}
-          <q>{match.example.quote}</q> <Outside href={match.example.url}>{source(match.example.url)}</Outside>
-        </p>
+        <div className="similar">
+          <h3>Most similar to {match.example.name}</h3>
+          <p>
+            {match.example.what} {match.why_similar}
+          </p>
+          <span className="peek">
+            <q className="quoted">{match.example.quote}</q>
+            <Outside href={match.example.url}>{source(match.example.url)}</Outside>
+          </span>
+        </div>
       ) : (
-        <p>No similar LH2 example found.</p>
+        <p className="small">No similar LH2 example found.</p>
       )}
       <p className="small">LH2 names no partner or client in public, so the examples come from its own data catalog.</p>
+      </div>
     </section>
   );
 }
 
 function ProofSection({ d }: { d: Dossier }) {
   return (
-    <section id="proof">
-      <h2 className="title">The proof</h2>
-      <p className="lead">
-        Every marked sentence was found, word for word, on the page we saved.
-        {d.asset && ` The verdict is about ${d.asset}.`}
-      </p>
+    <section id="proof" className="part">
+      <header>
+        <h2 className="title">The proof</h2>
+        <p className="small">
+          Every marked sentence was found, word for word, on the page we saved.
+          {d.asset && ` The verdict is about ${d.asset}.`}
+        </p>
+      </header>
+      <div>
       {d.questions.map((question) => {
         const sides = question.sides.filter(([, facts]) => facts.length);
         return (
           <section className="question" id={question.key} key={question.key}>
             <header>
               <h3>{question.name}</h3>
-              <p>
-                {question.answer}
-                {question.is_gap && '. This is the biggest open question'}
-              </p>
+              <Tag look={question.mark}>{question.answer}</Tag>
+              {question.is_gap && <p className="small">This is the biggest open question.</p>}
             </header>
             <div>
               {sides.map(([side, facts]) => (
-                <div key={side}>
-                  <h4>{side === 'for' ? 'For a deal' : 'Against a deal'}</h4>
+                <div key={side} className={side}>
+                  {sides.length > 1 && <h4>{side === 'for' ? 'For a deal' : 'Against a deal'}</h4>}
                   {facts.map((fact) => (
                     <ProofSheet key={fact.number} fact={fact} />
                   ))}
                 </div>
               ))}
-              {!sides.length && <p>No page we read answers this.</p>}
+              {!sides.length && <p className="proof">No page we read answers this.</p>}
             </div>
           </section>
         );
       })}
+      </div>
     </section>
   );
 }
@@ -337,7 +396,10 @@ function ProofSheet({ fact }: { fact: Fact }) {
         <Pen mark={fact.direction}>{fact.quote}</Pen>
       </blockquote>
       <p>
-        <span className="number">{fact.number}</span> {fact.claim}
+        <span className="refs">
+          <b>{fact.number}</b>
+        </span>
+        {fact.claim}
       </p>
       <p className="small">
         {fact.strength_name} about {fact.asset_name}.{' '}
@@ -366,27 +428,34 @@ function Environment({ d, facts }: { d: Dossier; facts: Map<number, Fact> }) {
   const idea = d.judgment.environment;
   if (!idea) return null;
   return (
-    <section>
-      <h2 className="title">Could its software train AI agents?</h2>
-      <p className="lead">
+    <section className="part">
+      <header>
+        <h2 className="title">Could its software train AI agents?</h2>
+      </header>
+      <div>
+      <p className="mid">
         {idea.answer[0].toUpperCase() + idea.answer.slice(1)}. {idea.reason} <Refs numbers={idea.facts} facts={facts} />
       </p>
       <p className="small">
         A separate idea: a safe copy of the software in which AI agents practise. It never changes the verdict.
       </p>
+      </div>
     </section>
   );
 }
 
 function Work({ d, company, name }: { d: Dossier; company: number; name: string }) {
   return (
-    <section id="work" className="work">
-      <h2 className="title">Check our work</h2>
+    <section id="work" className="part work">
+      <header>
+        <h2 className="title">Check our work</h2>
+      </header>
+      <div>
       <details>
         <summary>
           Where we looked: {d.read} of {d.sources.length} sources could be read
         </summary>
-        <table>
+        <table className="sources">
           <thead>
             <tr>
               <th>Source</th>
@@ -422,7 +491,7 @@ function Work({ d, company, name }: { d: Dossier; company: number; name: string 
         <p>
           The first AI proposed {d.extracted} facts. {d.used} survived.
         </p>
-        <ul className="plain">
+        <ul>
           {d.dropped.map((fact, number) => (
             <li key={`code-${number}`}>
               <strong>Code:</strong> {fact.reason}. <q>{fact.quote}</q>
@@ -453,6 +522,7 @@ function Work({ d, company, name }: { d: Dossier; company: number; name: string 
           {d.models.challenger ?? 'nobody, because there was nothing to attack'}.
         </p>
       </details>
+      </div>
     </section>
   );
 }

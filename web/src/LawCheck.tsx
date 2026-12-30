@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Copy, Outside, post } from './shared';
+import { Copy, Outside, Tag, post } from './shared';
 import type { Laws, Rule } from './types';
 
 const EFFECTS = {
@@ -24,11 +24,13 @@ export function LawCheck({ company, name, saved }: { company: number; name: stri
   }
 
   return (
-    <section id="laws">
-      <h2 className="title">Which data laws matter?</h2>
+    <section id="laws" className="part">
+      <header>
+        <h2 className="title">Which data laws matter?</h2>
+      </header>
       {laws ? (
-        <>
-          <p className="lead">{laws.summary}</p>
+        <div>
+          <p className="mid summary">{laws.summary}</p>
           <fieldset className="buyers">
             <legend>Where will the data go?</legend>
             {Object.entries(laws.buyers).map(([code, country]) => (
@@ -49,10 +51,10 @@ export function LawCheck({ company, name, saved }: { company: number; name: stri
             A list for your lawyer, not legal advice. An AI only finds the countries and kinds of data, each with a quote.
             The laws are written by hand from their official texts, read on {laws.read_on}. They never change the verdict.
           </p>
-        </>
+        </div>
       ) : (
         <div>
-          <p className="lead">
+          <p className="mid summary">
             The rules depend on where {name} is, where the people in its data live, and where the data goes.
           </p>
           <button type="button" onClick={check} disabled={state === 'reading'}>
@@ -88,8 +90,8 @@ export function RuleList({ rules }: { rules: Rule[] }) {
   return (
       <ul className="laws">
         {rules.map((rule) => (
-          <li key={rule.key} className={EFFECTS[rule.effect].look}>
-            <p className="effect">{EFFECTS[rule.effect].word}</p>
+          <li key={rule.key}>
+            <Tag look={EFFECTS[rule.effect].look}>{EFFECTS[rule.effect].word}</Tag>
             <div>
               <h3>{rule.law}</h3>
               <p>{rule.meaning}</p>

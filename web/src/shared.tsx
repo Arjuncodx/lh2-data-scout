@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type CSSProperties, type ReactNode, useState } from 'react';
 import type { Pen } from './types';
 
 export const VERDICTS: Record<string, { word: string; look: string; means: string }> = {
@@ -14,28 +14,32 @@ export const VERDICTS: Record<string, { word: string; look: string; means: strin
 export const ORDER = Object.keys(VERDICTS);
 export const lookOf = (verdict: string | null) => (verdict ? VERDICTS[verdict].look : 'unsure');
 
-export function Header({ current }: { current: string }) {
-  const links = [
-    ['/', 'Companies'],
-    ['/scores', 'Scorecard'],
-    ['/ask', 'Ask'],
-    ['/find', 'Find companies'],
-  ];
+const LINKS = [
+  ['/', 'Companies'],
+  ['/scores', 'Scorecard'],
+  ['/ask', 'Ask'],
+  ['/find', 'Find companies'],
+];
+
+export function Header({ current, over = false }: { current: string; over?: boolean }) {
   return (
-    <header className="masthead">
+    <header className={over ? 'masthead over' : 'masthead'}>
       <a className="skip" href="#main">
         Skip to the content
       </a>
       <a className="name" href="/">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 5h18M3 10h18M3 20h18" stroke="currentColor" strokeWidth="1.6" />
+          <path d="M3 15h18" stroke={over ? '#ffcb7a' : '#f0a83a'} strokeWidth="3.4" />
+        </svg>
         LH2 Data Scout
       </a>
       <nav aria-label="Main">
-        {links.map(([href, word]) => (
+        {LINKS.map(([href, word]) => (
           <a key={href} href={href} aria-current={href === current ? 'page' : undefined}>
             {word}
           </a>
         ))}
-        <a href="https://github.com/Arjuncodx/lh2-data-scout">Source code</a>
       </nav>
     </header>
   );
@@ -44,16 +48,35 @@ export function Header({ current }: { current: string }) {
 export function Footer() {
   return (
     <footer className="foot">
-      <p>Verdicts come from public pages and are not legal advice. Read the quote before you act on it.</p>
-      <p>
-        Data for programs: <a href="/api/companies">companies</a>, <a href="/api/runs">runs</a>
-      </p>
+      <div className="top">
+        <p className="say">Read the sentence before you act on the verdict.</p>
+        <nav aria-label="More">
+          {LINKS.map(([href, word]) => (
+            <a key={href} href={href}>
+              {word}
+            </a>
+          ))}
+          <a href="https://github.com/Arjuncodx/lh2-data-scout">Source code</a>
+          <a href="/api/companies">Data for programs</a>
+          <a href="/api/runs">Runs of the agent</a>
+        </nav>
+      </div>
+      <p className="bottom">Verdicts come from public pages. They are not legal advice.</p>
     </footer>
   );
 }
 
 export function Pen({ mark, children }: { mark: Pen; children: ReactNode }) {
   return <mark className={mark}>{children}</mark>;
+}
+
+/** A verdict or an answer: a coloured dot and the word. */
+export function Tag({ look, children }: { look: string; children: ReactNode }) {
+  return <span className={`tag ${look}`}>{children}</span>;
+}
+
+export function Meter({ at, look }: { at: number; look: string }) {
+  return <span className={`meter ${look}`} style={{ '--at': at } as CSSProperties} aria-hidden="true" />;
 }
 
 export function Outside({ href, children }: { href: string; children: ReactNode }) {
@@ -90,15 +113,4 @@ export async function post<T>(url: string, body: object): Promise<T> {
   });
   if (!response.ok) throw new Error(String(response.status));
   return response.json();
-}
-
-/** Ten steps, like the marks on a ruler. */
-export function Steps({ score, mark }: { score: number | null; mark: Pen }) {
-  return (
-    <span className="steps" aria-hidden="true">
-      {Array.from({ length: 10 }, (_, step) => (
-        <i key={step} className={score !== null && step < score ? mark : ''} />
-      ))}
-    </span>
-  );
 }

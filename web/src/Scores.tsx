@@ -1,5 +1,5 @@
-import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useState } from 'react';
-import { Footer, Header, ORDER, Outside, Pen, Steps, VERDICTS, post } from './shared';
+import { type CSSProperties, type FormEvent, type KeyboardEvent, useEffect, useMemo, useState } from 'react';
+import { Footer, Header, ORDER, Outside, Pen, Tag, Meter, VERDICTS, post } from './shared';
 import type { Metric, Proof, Score, ScoresData } from './types';
 
 type Row = ScoresData['companies'][number];
@@ -10,6 +10,8 @@ interface Own extends Metric {
 
 const SAVED = 'own-metrics';
 const shown = (score?: Score) => (score ? String(score.score ?? (score.mark === 'open' ? '?' : '–')) : '');
+
+const shade = (score?: Score) => ({ '--at': score?.score ?? 0 }) as CSSProperties;
 
 export function Scores({ data }: { data: ScoresData }) {
   const rows = useMemo(
@@ -54,7 +56,7 @@ export function Scores({ data }: { data: ScoresData }) {
     <>
       <Header current="/scores" />
       <main id="main">
-        <div className="scores-top">
+        <div className="head">
           <div>
             <h1>Scorecard</h1>
             <p className="lead">
@@ -73,7 +75,6 @@ export function Scores({ data }: { data: ScoresData }) {
                 <thead>
                   <tr>
                     <th>Company</th>
-                    <th>Verdict</th>
                     {Object.entries(data.metrics).map(([key, metric]) => (
                       <th key={key}>{metric.name}</th>
                     ))}
@@ -90,16 +91,20 @@ export function Scores({ data }: { data: ScoresData }) {
                       <th scope="row">
                         <button type="button" id={`row-${row.id}`} aria-pressed={row.id === chosen}>
                           {row.name}
+                          <Tag look={VERDICTS[row.verdict!].look}>{VERDICTS[row.verdict!].word}</Tag>
                         </button>
                       </th>
-                      <td className={VERDICTS[row.verdict!].look}>{VERDICTS[row.verdict!].word}</td>
                       {Object.keys(data.metrics).map((key) => (
-                        <td key={key} className={row.scores[key]?.mark}>
+                        <td key={key} className={row.scores[key]?.mark} style={shade(row.scores[key])}>
                           {shown(row.scores[key]) || '–'}
                         </td>
                       ))}
                       {own.map((metric) => (
-                        <td key={metric.name} className={metric.scores[row.id]?.mark ?? 'none'}>
+                        <td
+                          key={metric.name}
+                          className={metric.scores[row.id]?.mark ?? 'none'}
+                          style={shade(metric.scores[row.id])}
+                        >
                           {shown(metric.scores[row.id])}
                         </td>
                       ))}
@@ -118,7 +123,7 @@ export function Scores({ data }: { data: ScoresData }) {
             />
           </div>
         ) : (
-          <p>No company is finished yet. Type a name in the Google Sheet and it appears here.</p>
+          <p className="notice">No company is finished yet. Type a name in the Google Sheet and it appears here.</p>
         )}
         <AddMetric
           ready={data.ready.filter((metric) => !own.some((item) => item.name === metric.name))}
@@ -148,17 +153,16 @@ function Board({ company, metrics, own, measure, remove }: BoardProps) {
   const met = all.filter(({ score }) => score?.mark === 'for');
   const open = all.filter(({ score }) => score && score.mark !== 'for');
   return (
-    <section className={`board ${verdict.look}`} aria-live="polite" aria-label={`Scores of ${company.name}`}>
+    <section className="board" aria-live="polite" aria-label={`Scores of ${company.name}`}>
       <header>
-        <h2>
-          {company.name} <span>{verdict.word}</span>
-        </h2>
+        <h2>{company.name}</h2>
+        <Tag look={verdict.look}>{verdict.word}</Tag>
         <p>
           <strong>{met.length} met</strong>
           {met.length > 0 && `: ${met.map(({ name }) => name.toLowerCase()).join(', ')}`}. <strong>{open.length} not met</strong>
           {open.length > 0 && `: ${open.map(({ name }) => name.toLowerCase()).join(', ')}`}.
         </p>
-        <a href={`/company/${company.id}`}>Open the full folder</a>
+        <a href={`/company/${company.id}`}>Open the full page</a>
       </header>
       <ul>
         {Object.entries(metrics).map(([key, metric]) => (
@@ -196,8 +200,8 @@ function Line({ metric, score, children }: { metric: Metric; score?: Score; chil
             'Not checked'
           )}
         </p>
-        <Steps score={score?.score ?? null} mark={score?.mark ?? 'none'} />
       </div>
+      <Meter at={(score?.score ?? 0) * 10} look={score?.mark ?? 'none'} />
       <p className="why">
         {score ? `${score.answer}. ` : ''}
         <span className="small">Full points: {metric.means || metric.name}</span>
@@ -262,16 +266,16 @@ function AddMetric({ ready, taken, add }: { ready: Metric[]; taken: string[]; ad
     setMeans('');
   }
   return (
-    <section className="add">
-      <div>
+    <section className="part add">
+      <header>
         <h2 className="title">Add your own metric</h2>
-        <p>
+        <p className="small">
           An AI searches the saved pages of a company for proof. It must copy exact sentences, and code checks each one.
           Then fixed rules give the points: direct proof 10, supporting proof 6, only a hint 3, proof against it 0. If
           pages disagree, there is no number.
         </p>
         <p className="small">Your metrics stay in this browser. They never change a verdict.</p>
-      </div>
+      </header>
       <form onSubmit={submit}>
         <label>
           Name

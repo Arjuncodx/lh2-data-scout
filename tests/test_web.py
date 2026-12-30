@@ -45,6 +45,14 @@ def test_the_dossier_shows_every_quote_with_its_link_and_page(client):
     assert client.get("/company/1/home.jpg").content == b"jpeg"
 
 
+def test_the_first_page_explains_the_work_with_a_real_sentence(client, database):
+    example = data_of(client, "/")["example"]
+    assert example["company"]["name"] == "Acme" and example["fact"]["quote"] in (HOLDS, OWNS)
+    assert example["score"] == 46 and example["fact"]["link"].startswith("https://acme.com")
+    database.execute("DELETE FROM companies")
+    assert data_of(client, "/")["example"] is None
+
+
 def test_text_from_a_website_can_never_run_in_our_page(client):
     answer = client.get("/company/1")
     assert EVIL not in answer.text and "\\u003cscript\\u003ealert(1)" in answer.text

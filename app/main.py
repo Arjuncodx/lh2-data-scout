@@ -25,6 +25,7 @@ from app import (
     passages,
     report,
     rules,
+    score,
     sheet,
     store,
     sync,
@@ -62,6 +63,7 @@ BUILT = HERE / "built"  # The React pages. "npm run build" in the folder web mak
 BUILT.mkdir(exist_ok=True)
 app.mount("/built", StaticFiles(directory=BUILT))
 templates = Jinja2Templates(directory=HERE / "templates")
+templates.env.policies["json.dumps_kwargs"] = {"sort_keys": False}  # Keep our order of questions.
 
 
 @app.middleware("http")
@@ -102,12 +104,27 @@ def show_companies(request: Request, message: str = "") -> HTMLResponse:
     with store.connect() as conn:
         companies = find_companies(conn)
         runs = store.read_runs(conn, 1)
+        example = find_example(conn, companies)
     data = {
         "companies": companies,
+        "example": example,
         "message": MESSAGES.get(message),
         "last_run": views.clock(runs[0]["started_at"]) if runs else "",
     }
     return show(request, "home", "LH2 Data Scout", data)
+
+
+def find_example(conn: psycopg.Connection, companies: list[dict]) -> dict | None:
+    """The best proven company, so that the first page explains the work with a real case."""
+    proven = [c for c in companies if c["verdict"] in (score.PURSUE, score.EXPLORE)]
+    if not proven:
+        return None
+    best = max(proven, key=lambda c: (c["verdict"] == score.PURSUE, c["evidence_score"]))
+    result, facts, sources = find_company(conn, best["id"])
+    pages = store.read_pages_of_facts(conn, result["verdict_id"])
+    for fact in facts:
+        fact["text"] = pages[fact["number"]]
+    return views.example(result, facts, sources)
 
 
 @app.get("/company/{company_id}", response_class=HTMLResponse)

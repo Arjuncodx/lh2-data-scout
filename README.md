@@ -82,13 +82,13 @@ A verdict says whether a company is worth a conversation. The LH2 match says whi
 
 ## The website
 
-- **Folders.** One folder per company, coloured by its verdict. Inside are the answer, the data laws and every quote, marked on the saved page.
+- **Companies.** One page per company, with the verdict, what to ask first, the data laws and every quote, marked on the saved page.
 - **Chat.** Type a company name to see what was found, then ask on. It uses the same guard as the research: one AI writes, code looks for each quote on the saved pages, and a second AI removes sentences that say more than their quote. If the pages do not answer, the chat says so. A name alone costs no AI call.
 - **Data laws.** The rules depend on where the company is, where the people in its data live, and where the data goes. An AI only finds those places and the kinds of data, each with a quote. [Code](app/rules.py) then picks from a list of laws written by hand from the official texts: the American rule on bulk sensitive data, HIPAA, California's rule on de-identified patient data, COPPA, the GDPR of the EU and of the UK, and India's DPDP Act. Each one says what to put in the contract. This list is for a lawyer, it is not legal advice, and it never changes a verdict.
 - **Scorecard.** All companies against the same questions, out of 10, with the quotes behind each number. You can add a metric of your own, such as "data partnership available". The AI finds proof and code gives the points: direct proof 10, supporting proof 6, a hint 3, proof against it 0. No proof gives no number, which is not the same as 0, and neither do pages that disagree. Your metrics stay in your browser.
 - **Find companies.** Describe the data you need, for example "radiology scans with reports, from clinics in India". An AI suggests companies, code opens each website and drops those that do not open or do not name the company, and a second AI must find a sentence on the page that shows the right kind of work. You pick some and paste them into the Sheet, and the agent researches them.
 
-The first page uses a picture made with Gemini.
+The pages are React components in TypeScript (folder `web`). Python only hands them the data. A marked sentence was found, word for word, on a saved page: amber speaks for a deal, rose against it.
 
 ## When things go wrong
 
