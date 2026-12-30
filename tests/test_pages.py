@@ -6,7 +6,7 @@ import contextlib
 import pytest
 from playwright.async_api import async_playwright
 
-from app import pages
+from app import llm, pages
 from app.collect import collect, safe_client
 from app.safety import SafeProxy
 
@@ -188,15 +188,23 @@ async def test_a_visit_that_ran_out_of_time_says_so(test_site, monkeypatch):
     async def nothing(*_):
         return []
 
+    async def plan(*_):
+        return "It records things.", [], []
+
     async def slow(*_):
         await asyncio.sleep(60)
 
     test_site["acme.test/"] = (200, {}, f"<title>Acme</title>{LONG}")
     for source in ("app.feeds.find_news", "app.filings.read_filings", "app.feeds.read_jobs"):
         monkeypatch.setattr(source, nothing)
-    monkeypatch.setattr("app.research.plan_first", slow)
     monkeypatch.setattr("app.collect.SITE_SECONDS", 5)
+    monkeypatch.setattr("app.research.plan_first", slow)
+    with pytest.raises(llm.LLMUnavailable):  # Only a home page: the company waits.
+        await collect("Acme", "acme.test")
+    monkeypatch.setattr("app.research.plan_first", plan)
+    monkeypatch.setattr("app.research.plan_deeper", slow)
     found = await collect("Acme", "acme.test")
     home, note = [signal for signal in found.signals if signal.kind == "website"]
     assert home.status == "ok"
     assert (note.status, note.detail) == ("failed", "time ran out before every page was read")
+    assert note.url == ""  # The database keeps one row for each address, so it needs its own.

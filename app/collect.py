@@ -31,6 +31,7 @@ class TooLarge(httpx.HTTPError):
 class Findings:
     identity: str = ""
     signals: list[Signal] = field(default_factory=list)
+    needs_plan: bool = False  # The home page is open, and no AI has chosen the pages to read yet.
 
 
 @contextlib.asynccontextmanager
@@ -111,12 +112,17 @@ async def read_web(
         raise  # The company waits for the AI. Guessing which pages matter would be worse.
     except Exception as error:  # noqa: BLE001 - a crash must not lose the pages we already have.
         problem = type(error).__name__
+    if findings.needs_plan:
+        # A busy AI used up the time of the website. A home page alone gives a wrong verdict, so
+        # the company waits, as it does when no AI answers at all.
+        raise llm.LLMUnavailable(f"no reading plan in time ({problem})")
     findings.signals = reader.signals if reader else []
     refuse_other_companies(findings.signals, name, domain)
     if problem or not findings.signals:
         late = findings.signals and problem == "TimeoutError"
         detail = "time ran out before every page was read" if late else problem or "not read"
-        findings.signals.append(Signal("website", f"https://{domain}/", "failed", detail=detail))
+        address = "" if late else f"https://{domain}/"  # The home page can have this address.
+        findings.signals.append(Signal("website", address, "failed", detail=detail))
     return findings, reader
 
 
@@ -130,8 +136,10 @@ async def research_site(
 ) -> None:
     home = await reader.read_home(domain)
     if home.status == "ok":
+        findings.needs_plan = True
         await asyncio.gather(reader.add_sitemap(home.url), reader.add_stories(home.url))
         findings.identity, pages, guesses = await research.plan_first(name, home, reader.links)
+        findings.needs_plan = False
         await asyncio.gather(
             reader.read_all(pages + guesses), read_annual_report(reader, home.url, filing)
         )
