@@ -150,6 +150,15 @@ export interface Metric {
   means: string;
 }
 
+export interface Suggestion {
+  name: string;
+  domain: string;
+  why: string;
+  sentence: string;
+  checked: boolean;
+  known: number | null;
+}
+
 export interface HomeData {
   page: 'home';
   companies: Company[];
@@ -177,4 +186,8 @@ export interface ScoresData {
   metrics: Record<string, Metric>;
   ready: Metric[];
 }
-export type PageData = HomeData | CompanyData | AskData | ScoresData;
+export interface FindData {
+  page: 'find';
+  longest: number;
+}
+export type PageData = HomeData | CompanyData | AskData | ScoresData | FindData;

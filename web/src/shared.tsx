@@ -19,6 +19,7 @@ export function Header({ current }: { current: string }) {
     ['/', 'Companies'],
     ['/scores', 'Scorecard'],
     ['/ask', 'Ask'],
+    ['/find', 'Find companies'],
   ];
   return (
     <header className="masthead">
@@ -64,7 +65,7 @@ export function Outside({ href, children }: { href: string; children: ReactNode 
 }
 
 export function Copy({ text, children }: { text: string; children: string }) {
-  const [word, setWord] = useState(children);
+  const [word, setWord] = useState('');
   async function copy() {
     try {
       await navigator.clipboard.writeText(text);
@@ -72,11 +73,11 @@ export function Copy({ text, children }: { text: string; children: string }) {
     } catch {
       setWord('Copying is blocked here');
     }
-    setTimeout(() => setWord(children), 1600);
+    setTimeout(() => setWord(''), 1600);
   }
   return (
     <button type="button" className="quiet" onClick={copy}>
-      {word}
+      {word || children}
     </button>
   );
 }

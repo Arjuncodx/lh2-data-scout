@@ -55,7 +55,8 @@ def test_companies_without_an_answer_have_a_page_too(client):
     assert data_of(client, "/company/2")["dossier"]["judgment"] == {}
     later = data_of(client, "/company/3")
     assert later["dossier"] is None and later["working"] and later["company"]["status"] == "Queued"
-    assert client.get("/company/99").status_code == 404
+    missing = client.get("/company/99", follow_redirects=False)
+    assert (missing.status_code, missing.headers["location"]) == (303, "/?message=missing")
 
 
 def test_the_same_filters_work_for_people_and_programs(client):

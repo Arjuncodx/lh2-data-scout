@@ -9,7 +9,7 @@ interface Own extends Metric {
 }
 
 const SAVED = 'own-metrics';
-const shown = (score?: Score) => (score ? (score.score ?? (score.mark === 'open' ? '?' : '–')) : '');
+const shown = (score?: Score) => (score ? String(score.score ?? (score.mark === 'open' ? '?' : '–')) : '');
 
 export function Scores({ data }: { data: ScoresData }) {
   const rows = useMemo(

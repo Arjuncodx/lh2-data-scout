@@ -120,6 +120,7 @@ async def process(job: store.Job) -> None:
             return
     checked = await extract.extract_facts(name, domain, identity, signals)
     result = await judge.judge(name, identity, checked.facts, datetime.now(UTC).date())
+    result.models["reader"] = checked.reader
     details = result.to_json() | {
         "identity": identity,
         "extracted": len(checked.facts) + len(checked.dropped),

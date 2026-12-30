@@ -165,6 +165,7 @@ class Checked:
 
     facts: list[Fact]
     dropped: list[tuple[FoundFact, str]]
+    reader: str = ""  # The model that read the pages.
 
 
 class Relabel(llm.Answer):
@@ -195,13 +196,15 @@ async def extract_facts(name: str, domain: str, identity: str, signals: list[Sig
     other = [s for s in usable if s.kind not in CONTRACTS]
     header = f"Target company: {name}\nWebsite: {domain}\nWhat it is: {identity or 'unknown'}\n\n"
     found: list[tuple[FoundFact, list[Signal]]] = []
+    reader = ""
     for group in (legal, other):
         if group:
             known = show_labels(check_facts(found).facts)
             prompt = header + known + show_documents(group)
-            answer, _ = await llm.ask(llm.READERS, SYSTEM, prompt, FoundFacts, think=True)
+            answer, reader = await llm.ask(llm.READERS, SYSTEM, prompt, FoundFacts, think=True)
             found += [(fact, group) for fact in answer.facts[: MAX_FACTS_PER_CALL + 4]]
     checked = check_facts(found)
+    checked.reader = reader
     if labels_disagree(checked.facts):
         await match_labels(checked.facts)
     return checked

@@ -5,7 +5,7 @@ import { Copy, Footer, Header, Outside, Pen, VERDICTS } from './shared';
 import type { CompanyData, Dossier, Fact, Match } from './types';
 
 const BUYERS = { IN: 'India', US: 'United States', EU: 'European Union', GB: 'United Kingdom', CN: 'China' };
-const FIRST = ['Who owns the data?', 'Does it already license data?', 'Which laws matter if the data goes to India?'];
+const FIRST = ['Who owns the data?', 'Does it already license data?', 'Which laws matter if the data goes to India?', 'How should we negotiate?'];
 
 export function CompanyPage({ data }: { data: CompanyData }) {
   const { company, dossier: d, laws, working } = data;
