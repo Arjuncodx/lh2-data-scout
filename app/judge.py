@@ -1,5 +1,6 @@
 """Weighs the verified facts, lets a second model attack them, and settles the verdict."""
 
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from typing import Literal
@@ -22,6 +23,8 @@ from app.score import (
 )
 
 MAX_CHALLENGED = 16
+# Some models write "(facts 2, 4)" into a sentence, although the page shows the facts beside it.
+FACT_NUMBERS = re.compile(r"\s*[(\[]facts?\s+[F\d,\s]+(?:and\s+F?\d+)?[)\]]", re.IGNORECASE)
 
 
 class Reason(llm.Answer):
@@ -289,7 +292,16 @@ async def decide(
         f"{about}\nBiggest gap for the follow-up question: {biggest_gap(weighed)}\n{note}\nFacts:\n"
         + "\n".join(show_fact(fact) for fact in facts)
     )
-    return await llm.ask(models, SYSTEM, prompt, Judgment, think=True)
+    judgment, model = await llm.ask(models, SYSTEM, prompt, Judgment, think=True)
+    return Judgment.model_validate(without_fact_numbers(judgment.model_dump())), model
+
+
+def without_fact_numbers(value):
+    if isinstance(value, dict):
+        return {key: without_fact_numbers(part) for key, part in value.items()}
+    if isinstance(value, list):
+        return [without_fact_numbers(part) for part in value]
+    return FACT_NUMBERS.sub("", value) if isinstance(value, str) else value
 
 
 def is_low_value(fact: Fact) -> bool:

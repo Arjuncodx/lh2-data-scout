@@ -319,3 +319,9 @@ async def test_an_invented_amount_is_written_again_and_shown_if_it_stays(saved_a
     assert len(prompts) == 2  # One new draft for both problems, not two.
     assert "9 million: no quote has this number" in prompts[1] and "wrong owner" in prompts[1]
     assert (report.verdict, report.unconfirmed) == (PURSUE, ["9 million"])
+
+
+def test_fact_numbers_are_taken_out_of_sentences():
+    text = "Customers own the data (fact 2) and forbid training (facts 4,8,9), since 2020 (Texas)."
+    clean = "Customers own the data and forbid training, since 2020 (Texas)."
+    assert judge.without_fact_numbers({"a": [text], "facts": [2]}) == {"a": [clean], "facts": [2]}
