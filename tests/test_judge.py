@@ -30,6 +30,16 @@ def found(quote, question, document=0, **more):
     return extract.FoundFact.model_validate(fact | more)
 
 
+def lh2_match(answer="unknown", facts=(), field="unknown", example=0):
+    part = {"answer": answer, "facts": list(facts)}
+    names = ("records", "company", "unsold", "scale")
+    return dict.fromkeys(names, part) | {
+        "field": {"answer": field, "facts": list(facts)},
+        "example": example,
+        "why_similar": "Both are recordings.",
+    }
+
+
 def answer(verdict, reasons, route=()):
     return {
         "verdict": verdict,
@@ -43,6 +53,7 @@ def answer(verdict, reasons, route=()):
         "follow_up_question": "Who owns it?",
         "would_change_my_mind": [],
         "environment": {"answer": "yes", "reason": "it has an API", "facts": []},
+        "lh2_match": lh2_match(),
     }
 
 

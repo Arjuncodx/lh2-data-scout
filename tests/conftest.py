@@ -37,6 +37,7 @@ COLUMNS = (
     "Evidence",
     "Follow-up question",
     "Environment fit",
+    "LH2 priority",
     "Last checked",
     "Dossier link",
 )
@@ -187,6 +188,15 @@ def clever_ai(saved_ai):
             "follow_up_question": "Which recordings?",
             "would_change_my_mind": [],
             "environment": {"answer": "no", "reason": "No software.", "facts": [1]},
+            "lh2_match": {
+                "field": {"answer": "medical", "facts": [1]},
+                "records": {"answer": "yes", "facts": [1]},
+                "company": {"answer": "yes", "facts": [1]},
+                "unsold": {"answer": "unknown", "facts": []},
+                "scale": {"answer": "yes", "facts": [1]},
+                "example": 6,
+                "why_similar": "Both are records of patients.",
+            },
         },
     }
     return saved_ai

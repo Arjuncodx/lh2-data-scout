@@ -9,14 +9,15 @@
 const APP_URL = 'https://lh2-data-scout.vercel.app';
 const SHEET_NAME = 'Companies';
 const HEADERS = [
-  'Company', 'Website', 'Status', 'Verdict', 'Confidence', 'Why', 'Evidence',
+  'Company', 'Website', 'Status', 'Verdict', 'LH2 priority', 'Confidence', 'Why', 'Evidence',
   'Follow-up question', 'Environment fit', 'Last checked', 'Dossier link', 'Row ID',
 ];
+const NEW_HEADER = 'LH2 priority'; // A Sheet from before 30 December 2026 gets it from setup().
 const AGENT_COLUMNS = HEADERS.slice(2, -1);
 const COLUMN_WIDTHS = {
   'Company': 150, 'Website': 160, 'Status': 130, 'Verdict': 120, 'Confidence': 85, 'Why': 380,
   'Evidence': 460, 'Follow-up question': 300, 'Environment fit': 260, 'Last checked': 120,
-  'Dossier link': 230,
+  'Dossier link': 230, 'LH2 priority': 230,
 };
 const VERDICT_COLORS = {
   'PURSUE': '#c9f2c7', 'EXPLORE': '#ffeeb0', 'PASS': '#ffd3dc', 'INSUFFICIENT EVIDENCE': '#e6e8e7',
@@ -55,6 +56,7 @@ function doPost(event) {
 
 /** Run this once by hand: Google asks for permission, the header row and the trigger appear. */
 function setup() {
+  addNewColumn_();
   const { sheet, column } = openTable_();
   makeReadable_(sheet, column);
   const history = openHistory_();
@@ -65,6 +67,24 @@ function setup() {
   ScriptApp.newTrigger('onSheetEdit').forSpreadsheet(property_('SPREADSHEET_ID')).onEdit().create();
   ScriptApp.newTrigger('onClock').timeBased().everyMinutes(30).create();
   console.log('Ready: ' + sheet.getName());
+}
+
+/** Puts the column beside the verdict, and leaves everything else in its place. */
+function addNewColumn_() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const { sheet, column } = openTable_();
+    if (column[NEW_HEADER] >= 0) return;
+    const before = column[HEADERS[HEADERS.indexOf(NEW_HEADER) - 1]] + 1;
+    const place = before + 1;
+    sheet.insertColumnAfter(before);
+    sheet.getRange(1, place, sheet.getMaxRows(), 1).setNumberFormat('@');
+    sheet.getRange(1, place).setValue(NEW_HEADER);
+    SpreadsheetApp.flush();
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /** Wide columns for sentences, top-aligned rows, and one colour per verdict. */
@@ -170,7 +190,7 @@ function openTable_() {
   const column = {};
   HEADERS.forEach((header) => {
     column[header] = names.indexOf(header);
-    if (column[header] < 0) throw new Error('missing column: ' + header);
+    if (column[header] < 0 && header !== NEW_HEADER) throw new Error('missing column: ' + header);
   });
   return { sheet, column };
 }
@@ -221,7 +241,7 @@ function writeRows_(table, updates) {
       missing.push(id);
       return;
     }
-    AGENT_COLUMNS.filter((header) => header in values).forEach((header) => {
+    AGENT_COLUMNS.filter((header) => header in values && column[header] >= 0).forEach((header) => {
       sheet.getRange(index + 2, column[header] + 1).setValue(asText_(values[header]));
     });
     placed.push({ id, index });

@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from urllib.parse import quote
 
-from app import report
+from app import lh2, report
 from app.score import EXPLORE, PASS, PURSUE, UNSURE, WEIGHTS
 
 CONTEXT = 320  # How much of the saved page to show around a quote.
@@ -84,6 +84,7 @@ def company_line(result: dict) -> dict:
         "what_they_have": judgment.get("what_they_have", ""),
         "recommendation": judgment.get("recommendation", ""),
         "follow_up_question": judgment.get("follow_up_question", ""),
+        "lh2_priority": ((result["report"] or {}).get("lh2") or {}).get("priority"),
         "checked_at": result["checked_at"],
     }
 
@@ -93,6 +94,7 @@ def company_details(result: dict, facts: list[dict], signals: list[dict]) -> dic
     kept = ("number", "question", "direction", "strength", "asset", "claim", "quote", "url", "kind")
     return company_line(result) | {
         "report": result["report"],
+        "lh2_match": show_match(result["report"], result["verdict"]),
         "facts": [{key: fact[key] for key in (*kept, "day", "struck")} for fact in facts],
         "sources": [
             {key: signal[key] for key in ("kind", "url", "status", "detail", "fetched_at")}
@@ -127,6 +129,7 @@ def dossier(result: dict, facts: list[dict], signals: list[dict]) -> dict:
             show_question(key, saved["questions"][key], good, sides, key == saved["gap"])
             for key in WEIGHTS
         ],
+        "lh2": show_match(saved, verdict),
         "environment_facts": [fact for fact in good if fact["question"] == "environment"],
         "struck": [fact for fact in shown if fact["struck"]],
         "dropped": saved["dropped"],
@@ -181,6 +184,23 @@ def show_fact(fact: dict, reworded: dict) -> dict:
         "before": before,
         "after": after,
         "was": reworded.get(str(fact["number"]), ""),
+    }
+
+
+def show_match(saved: dict | None, verdict: str | None) -> dict | None:
+    """How well the company matches LH2. Nothing for results from before this was built."""
+    match = (saved or {}).get("lh2")
+    if not match:
+        return None
+    return {
+        "priority": match["priority"],
+        "is_used": verdict in (PURSUE, EXPLORE),
+        "field": lh2.FIELDS[match["field"]],
+        "criteria": [
+            lh2.CRITERIA[key] | {"key": key} | part for key, part in match["criteria"].items()
+        ],
+        "example": match["example"],
+        "why_similar": match["why_similar"],
     }
 
 

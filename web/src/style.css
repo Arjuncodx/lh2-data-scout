@@ -206,6 +206,9 @@ table { border-collapse: collapse; width: 100%; }
 .work th, .work td { text-align: left; vertical-align: top; padding: .55rem 1.25rem .55rem 0; border-top: 1px solid var(--line); }
 .work td .small { display: block; }
 .address { overflow-wrap: anywhere; }
+.match { margin: 1.75rem 0; table-layout: fixed; }
+.match th { text-align: left; }
+.match th, .match td { padding: .8rem 1.5rem .8rem 0; vertical-align: top; border-bottom: 1px solid var(--line); }
 
 /* The chat */
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: 1.4rem .9rem; margin-bottom: 1.5rem; }
@@ -292,6 +295,11 @@ table { border-collapse: collapse; width: 100%; }
   .search { margin-left: 0; width: 100%; }
   .index { flex-wrap: nowrap; overflow-x: auto; gap: 1.1rem; white-space: nowrap; }
   .index button { order: -1; margin-left: 0; padding: .4rem .8rem; }
+  .match, .match tbody, .match tr, .match td { display: block; }
+  .match thead { display: none; }
+  .match tr { padding: 1rem 0; border-bottom: 1px solid var(--line); }
+  .match th, .match td { padding: 0 0 .4rem; border: 0; }
+  .match td:first-child { font-weight: 600; }
   .work table, .work tbody, .work tr, .work td { display: block; }
   .work thead { display: none; }
   .work td { border-top: 0; padding: .15rem 0; }

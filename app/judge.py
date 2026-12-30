@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from app import llm
+from app import lh2, llm
 from app.quotes import unquoted_amounts
 from app.score import (
     NOT_AN_ASSET,
@@ -74,6 +74,7 @@ class Judgment(llm.Answer):
     follow_up_question: str
     would_change_my_mind: list[str] = Field(description="Two or three missing facts")
     environment: Environment
+    lh2_match: lh2.Match  # Last, so the verdict is written before it.
 
 
 class Doubt(llm.Answer):
@@ -108,6 +109,7 @@ class Report:
     counted: list[int] = field(default_factory=list)  # Facts about the asset of the verdict.
     unconfirmed: list[str] = field(default_factory=list)  # Amounts that no quote contains.
     revised: bool = False  # Written again after the second AI looked at it.
+    lh2: dict | None = None  # Who to contact first. No rule for the verdict reads it.
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -233,7 +235,7 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
     return Report(
         verdict,
         score,
-        judgment.model_dump(),
+        judgment.model_dump(exclude={"lh2_match"}),
         describe(weighed),
         biggest_gap(weighed),
         asset,
@@ -244,6 +246,7 @@ async def judge(name: str, identity: str, facts: list[Fact], today: date) -> Rep
         [fact.number for fact in counted],
         invented(judgment, facts),
         revised=bool(struck or corrected or unproven),
+        lh2=lh2.check(judgment.lh2_match, {fact.number: fact.quote for fact in facts}),
     )
 
 
@@ -292,7 +295,7 @@ async def decide(
         f"{about}\nBiggest gap for the follow-up question: {biggest_gap(weighed)}\n{note}\nFacts:\n"
         + "\n".join(show_fact(fact) for fact in facts)
     )
-    judgment, model = await llm.ask(models, SYSTEM, prompt, Judgment, think=True)
+    judgment, model = await llm.ask(models, SYSTEM + lh2.PROMPT, prompt, Judgment, think=True)
     return Judgment.model_validate(without_fact_numbers(judgment.model_dump())), model
 
 

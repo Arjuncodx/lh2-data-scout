@@ -9,12 +9,12 @@ from datetime import UTC, datetime
 
 import psycopg
 
-from app import collect, extract, judge, llm, lookup, report, rules, score, sheet, store, sync
+from app import collect, extract, judge, lh2, llm, lookup, report, rules, score, sheet, store, sync
 from app.evidence import Signal
 
 BUDGET_SECONDS = 240  # Vercel stops a request after 300 seconds; the rest is for the Sheet.
 RULES = (
-    f"{extract.SYSTEM}{extract.RIGHTS_RULES}{judge.SYSTEM}{judge.CHALLENGE}"
+    f"{extract.SYSTEM}{extract.RIGHTS_RULES}{judge.SYSTEM}{lh2.PROMPT}{judge.CHALLENGE}"
     f"{score.WEIGHTS}{score.SOURCE}"
 )
 PLACES_SECONDS = 40

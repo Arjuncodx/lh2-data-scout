@@ -3,10 +3,12 @@
 import os
 from datetime import UTC, datetime, timedelta
 
-from app.score import PASS, STRENGTH
+from app import lh2
+from app.score import EXPLORE, PASS, PURSUE, STRENGTH
 
 QUOTES_IN_SHEET = 3
 MAX_QUOTE = 220
+PRIORITY = "LH2 priority"
 
 
 def app_url() -> str:
@@ -18,6 +20,7 @@ def make_cells(result: dict, facts: list[dict]) -> dict[str, str]:
     cells = dict.fromkeys(
         ("Verdict", "Confidence", "Why", "Evidence", "Follow-up question", "Environment fit"), ""
     )
+    cells[PRIORITY] = ""
     cells |= {"Status": status_text(result), "Last checked": "", "Dossier link": ""}
     if result["verdict_id"] is None:
         return cells
@@ -33,7 +36,21 @@ def make_cells(result: dict, facts: list[dict]) -> dict[str, str]:
     }
     if environment := judgment.get("environment"):
         cells["Environment fit"] = f"{environment['answer'].capitalize()}: {environment['reason']}"
+    cells[PRIORITY] = priority_text(result)
     return cells
+
+
+def priority_text(result: dict) -> str:
+    """Such as "HIGH: medical data, similar to LH2's cancer dataset". Older results have no match."""
+    match = result["report"].get("lh2")
+    if not match:
+        return ""
+    if result["verdict"] not in (PURSUE, EXPLORE):
+        return f"Not used, because the verdict is {result['verdict']}"
+    text = f"{match['priority']}: {lh2.FIELDS[match['field']]}"
+    if example := match["example"]:
+        return f"{text}, similar to {example['name']}"
+    return f"{text}, no similar example found"
 
 
 def confidence_text(result: dict) -> str:

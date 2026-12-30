@@ -24,6 +24,7 @@ def test_a_row_becomes_a_verdict_with_proof(database, fake_sheet, web, clever_ai
     assert HOLDS in row["Evidence"] and "https://acme.com/terms" in row["Evidence"]
     assert row["Follow-up question"] == "Which recordings?"
     assert row["Environment fit"] == "No: No software."
+    assert row["LH2 priority"] == "HIGH: medical data, similar to LH2's skin disease dataset"
     assert row["Dossier link"].endswith("/company/1")
     # The quote about data is only on one page, so the copy given for the other page was dropped.
     assert database.execute("SELECT count(*) FROM facts").fetchone() == (2,)

@@ -42,6 +42,23 @@ export interface Question {
   is_gap: boolean;
 }
 
+export interface Match {
+  priority: 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN';
+  is_used: boolean;
+  field: string;
+  criteria: {
+    key: string;
+    name: string;
+    basis: string;
+    quote: string;
+    url: string;
+    answer: 'yes' | 'no' | 'unknown';
+    facts: number[];
+  }[];
+  example: { name: string; what: string; quote: string; url: string } | null;
+  why_similar: string;
+}
+
 export interface Dossier {
   verdict: { word: string; mark: Pen; means: string };
   is_pass: boolean;
@@ -66,6 +83,7 @@ export interface Dossier {
   training: [Pen, string];
   owners: Record<string, string>;
   questions: Question[];
+  lh2: Match | null;
   environment_facts: Fact[];
   struck: Fact[];
   dropped: { reason: string; quote: string }[];

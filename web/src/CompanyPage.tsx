@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Chat } from './Chat';
 import { LawCheck } from './LawCheck';
 import { Copy, Footer, Header, Outside, Pen, VERDICTS } from './shared';
-import type { CompanyData, Dossier, Fact } from './types';
+import type { CompanyData, Dossier, Fact, Match } from './types';
 
 const BUYERS = { IN: 'India', US: 'United States', EU: 'European Union', GB: 'United Kingdom', CN: 'China' };
 const FIRST = ['Who owns the data?', 'Does it already license data?', 'Which laws matter if the data goes to India?'];
@@ -54,6 +54,7 @@ export function CompanyPage({ data }: { data: CompanyData }) {
           <>
             <nav className="index" aria-label="Parts of this folder">
               <a href="#answer">Answer</a>
+              {d.lh2 && <a href="#match">LH2 match</a>}
               <a href="#laws">Data laws</a>
               <a href="#proof">Proof</a>
               <a href="#work">How we checked</a>
@@ -63,6 +64,7 @@ export function CompanyPage({ data }: { data: CompanyData }) {
             </nav>
             <Notices d={d} />
             <Answer d={d} facts={facts} />
+            {d.lh2 && <MatchSection match={d.lh2} word={d.verdict.word} facts={facts} />}
             <LawCheck company={company.id} name={company.name} saved={laws} />
             <ProofSection d={d} />
             <Environment d={d} facts={facts} />
@@ -219,6 +221,74 @@ function Answer({ d, facts }: { d: Dossier; facts: Map<number, Fact> }) {
           </>
         )}
       </aside>
+    </section>
+  );
+}
+
+const PRIORITIES = {
+  HIGH: ['for', 'High priority'],
+  MEDIUM: ['open', 'Medium priority'],
+  LOW: ['against', 'Low priority'],
+  UNKNOWN: ['none', 'Priority not known yet'],
+} as const;
+const ANSWERS = { yes: ['for', 'Yes'], no: ['against', 'No'], unknown: ['none', 'Not known'] } as const;
+
+function source(url: string) {
+  const { hostname } = new URL(url);
+  return hostname === 'lh2.ai' ? hostname : `LH2 job post on ${hostname}`;
+}
+
+/** Who to contact first. The verdict above does not depend on it. */
+function MatchSection({ match, word, facts }: { match: Match; word: string; facts: Map<number, Fact> }) {
+  const [mark, priority] = PRIORITIES[match.priority];
+  return (
+    <section id="match">
+      <h2 className="title">LH2 match</h2>
+      <p className="lead">
+        <Pen mark={mark}>{priority}</Pen>{' '}
+        {match.is_used
+          ? 'It says who to contact first. It never changes the verdict.'
+          : `It is not used, because the verdict is ${word}.`}
+      </p>
+      <table className="match">
+        <thead>
+          <tr>
+            <th>What LH2 looks for</th>
+            <th>This company</th>
+            <th>Where we got it from</th>
+          </tr>
+        </thead>
+        <tbody>
+          {match.criteria.map((part) => (
+            <tr key={part.key}>
+              <td>{part.name}</td>
+              <td>
+                <Pen mark={ANSWERS[part.answer][0]}>{ANSWERS[part.answer][1]}</Pen>
+                {part.key === 'field' && part.answer !== 'unknown' && `, ${match.field}`}{' '}
+                <Refs numbers={part.facts} facts={facts} />
+              </td>
+              <td className="small">
+                {part.url ? (
+                  <>
+                    <q>{part.quote}</q> <Outside href={part.url}>{source(part.url)}</Outside>
+                  </>
+                ) : (
+                  'Our assumption. LH2 does not say this in public'
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {match.example ? (
+        <p>
+          Most similar: <strong>{match.example.name}</strong>. {match.example.what} {match.why_similar}{' '}
+          <q>{match.example.quote}</q> <Outside href={match.example.url}>{source(match.example.url)}</Outside>
+        </p>
+      ) : (
+        <p>No similar LH2 example found.</p>
+      )}
+      <p className="small">LH2 names no partner or client in public, so the examples come from its own data catalog.</p>
     </section>
   );
 }

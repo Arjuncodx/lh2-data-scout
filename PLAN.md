@@ -161,7 +161,7 @@ One Docker image on Vercel does the work, and Neon Postgres remembers everything
 
 ### The Google Sheet
 
-Reviewers fill in Company and, if they know it, Website. The agent fills in Status, Verdict, Confidence, Why, Evidence, Follow-up question, Environment fit, Last checked, Dossier link and Row ID.
+Reviewers fill in Company and, if they know it, Website. The agent fills in Status, Verdict, LH2 priority, Confidence, Why, Evidence, Follow-up question, Environment fit, Last checked, Dossier link and Row ID.
 
 - Half-typed rows: with both cells filled, the trigger runs at once. With only a name, it waits 20 seconds first. Adding a website later puts the row back in the queue.
 - Name only: the agent looks for the official website and checks that the page matches the name. If it is unsure, the row shows “NEEDS WEBSITE” instead of judging the wrong company.
@@ -345,4 +345,5 @@ The plan above is the design from before the first line of code. These parts tur
 | Only the annual report | Also the event reports (8-K) of the last year | A report from February missed a data deal of October that names the price per record |
 | Blog feeds of every company | Only a feed that the home page announces | In a test, 4 of 20 companies announced one. It costs about a second, and small data companies use it for their deals |
 | GitHub is the only clock | A timer in the Sheet's script is a second clock | GitHub did not start the schedule in the first hours |
+| One verdict for each company | Also an LH2 priority: HIGH, MEDIUM, LOW or UNKNOWN | It says who to contact first among PURSUE and EXPLORE. Five criteria from LH2's own pages, answered with checked facts, and code sets the result. It never changes the verdict. LH2 names no partner in public, so the examples are datasets from its catalog |
 | Break-it button | Left out | The dead website in the live Sheet shows the same thing |

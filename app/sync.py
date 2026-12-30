@@ -66,7 +66,8 @@ def restore_sheet(conn, rows: list[dict[str, str]]) -> tuple[int, int, str]:
     updates = {}
     for row in rows:
         cells = wanted.get(row["Row ID"], {})
-        different = {name: text for name, text in cells.items() if row.get(name, "") != text}
+        # A Sheet with the older script has no column "LH2 priority", so it does not name it.
+        different = {name: text for name, text in cells.items() if row.get(name, text) != text}
         if different:
             updates[row["Row ID"]] = different
     written: set[str] = set()

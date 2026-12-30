@@ -64,6 +64,15 @@ flowchart TB
 5. **Challenge.** A different model looks for quotes that do not support their claim, and for sentences in the answer that no fact supports.
 6. **Rules.** Code blocks a verdict that the facts do not allow, and compares every amount in the final text with the quotes. The AI has the opinion, code has the veto.
 
+### LH2 match: who to contact first
+
+A verdict says whether a company is worth a conversation. The LH2 match says which of those companies to contact **first**. It never changes a verdict or a score: a company that looks like a perfect LH2 supplier but may not license its data is still PASS.
+
+- **Where the criteria come from.** I read LH2's own pages and job posts. [app/lh2.py](app/lh2.py) holds five criteria, each with a quote and a link: a field that LH2 covers, data from real daily work, a kind of company that LH2 looks for, data that was not sold before, and a large amount of data. The last one is my assumption, because LH2 names no minimum.
+- **How it works.** The judge answers yes, no or unknown for each one in the same answer as the verdict, so it costs no extra AI call. An answer without a checked quote becomes unknown.
+- **The priority is set by code.** A no to one of the first two criteria means LOW. If one of them is unknown, the priority is UNKNOWN. Otherwise a yes adds one point, a no takes one away, and three points mean HIGH, fewer MEDIUM.
+- **The similar LH2 example.** The AI can only pick a number from a fixed list of nine datasets in LH2's public catalog. LH2 names no partner, client or deal in public, so the agent does not name one either.
+
 ### Four decisions I would defend
 
 - **Rights are weighed per kind of data.** A company can own its lab data and only store its customers' files. Owning the first says nothing about the second. A contract about specific data also beats a general statement such as "we license data".
@@ -99,6 +108,7 @@ The first page uses a picture made with Gemini.
 - It reads public pages. A private contract can say the opposite, which is why each verdict ends with a question to ask.
 - It favours companies that publish a lot. A regional laboratory or a call center can be a better supplier, but with a tiny website it often ends as INSUFFICIENT EVIDENCE. For such companies a call is better than a crawler.
 - The weights, and the rule that a verdict needs at least 35% evidence, are my starting values. They are not learned from real LH2 decisions.
+- The LH2 match knows only what LH2 shows in public. The rule for the priority is my own, and was not tested against companies that LH2 really signed.
 - Several rules came from mistakes I saw on Stripe, Linear, Tempus and Duolingo, so those four look better than an unknown company would.
 - The preferred judge allows about 20 answers a day for free. After that another model judges, and the dossier names it.
 - It does not read scanned PDFs, frames or document viewers. A contract that exists only there is missed.
