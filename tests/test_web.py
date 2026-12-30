@@ -49,7 +49,7 @@ def test_the_first_page_explains_the_work_with_a_real_sentence(client, database)
     example = data_of(client, "/")["example"]
     assert example["company"]["name"] == "Acme" and example["fact"]["quote"] in (HOLDS, OWNS)
     assert example["score"] == 46 and example["fact"]["link"].startswith("https://acme.com")
-    database.execute("DELETE FROM companies")
+    database.execute("TRUNCATE companies CASCADE")
     assert data_of(client, "/")["example"] is None
 
 
