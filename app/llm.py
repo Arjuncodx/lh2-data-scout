@@ -1,4 +1,4 @@
-"""Asks Gemini or Groq for an answer in a fixed shape, and moves to the next model on trouble."""
+"""Asks Gemini, Groq or OpenRouter for an answer in a fixed shape, and moves to the next model on trouble."""
 
 import asyncio
 import json
@@ -23,6 +23,9 @@ JUDGES = [
     "gemini-3-flash-preview",
 ]
 CHALLENGERS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
+# Free models of OpenRouter: slow and only 50 calls a day together, so they are the last resort.
+SPARE = ["nvidia/nemotron-3.5-super-vl:free", "z-ai/glm-5.3:free"]
+SPARE_TIMEOUT_SECONDS = 150
 ROUNDS = 3
 ONE_MINUTE = 65  # A limit that lasts longer than this means: use another model instead.
 ONE_DAY = 86_400
@@ -72,12 +75,15 @@ async def ask[T: Answer](
     """
     problems: list[str] = []
     limits: list[float] = []
-    models = list(dict.fromkeys(models))
+    spare = SPARE if os.environ.get("OPENROUTER_API_KEY") else []
+    models = list(dict.fromkeys([*models, *spare]))
     async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
         for round_number in range(ROUNDS):
             busy: dict[str, float] = {}
             for model in models:
                 call = call_groq if "/" in model else call_gemini
+                if model.endswith(":free"):
+                    call = call_openrouter
                 for _ in range(2):
                     try:
                         text = await call(client, model, system, prompt, shape, think)
@@ -88,7 +94,7 @@ async def ask[T: Answer](
                         limits.append(limit.seconds)
                         break
                     except httpx.TimeoutException:
-                        problems.append(f"{model}: no answer in {TIMEOUT_SECONDS} seconds")
+                        problems.append(f"{model}: no answer in time")
                         break  # Waiting twice would eat the time of the other models.
                     except httpx.HTTPStatusError as error:
                         problems.append(f"{model}: HTTP {error.response.status_code}")
@@ -135,6 +141,29 @@ async def call_groq(client, model, system, prompt, shape, think) -> str:
                 {"role": "user", "content": prompt},
             ],
             "reasoning_effort": "medium" if think else "low",
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "answer", "strict": True, "schema": flat_schema(shape)},
+            },
+        },
+    )
+    check_limit(response)
+    return response.json()["choices"][0]["message"]["content"]
+
+
+async def call_openrouter(client, model, system, prompt, shape, think) -> str:
+    response = await client.post(
+        "https://openrouter.ai/api/v1/chat/completions",
+        headers={"Authorization": f"Bearer {os.environ['OPENROUTER_API_KEY']}"},
+        timeout=SPARE_TIMEOUT_SECONDS,
+        json={
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+            "reasoning": {"effort": "low"},
+            "provider": {"require_parameters": True},
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {"name": "answer", "strict": True, "schema": flat_schema(shape)},

@@ -34,6 +34,8 @@ def models(monkeypatch):
 
     monkeypatch.setattr(llm, "call_gemini", call)
     monkeypatch.setattr(llm, "call_groq", call)
+    monkeypatch.setattr(llm, "call_openrouter", call)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.setattr(llm.asyncio, "sleep", no_wait)
     return script, called
 
@@ -115,3 +117,13 @@ def test_the_challenger_comes_from_another_company_first(monkeypatch):
     assert "/" in llm.challengers_for("gemini-3.8-flash")[0]
     others = llm.challengers_for("openai/gpt-oss-120b")
     assert "/" not in others[0] and "openai/gpt-oss-120b" not in others
+
+
+async def test_the_spare_models_are_asked_last_and_only_with_a_key(models, monkeypatch):
+    script, called = models
+    script |= {"gemini-x": [llm.Limited(40_000)] * 2, llm.SPARE[0]: [GOOD]}
+    with pytest.raises(llm.LLMUnavailable):
+        await llm.ask(["gemini-x"], "", "", Shape)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test")
+    assert (await llm.ask(["gemini-x"], "", "", Shape))[1] == llm.SPARE[0]
+    assert called == ["gemini-x", "gemini-x", llm.SPARE[0]]
