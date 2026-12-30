@@ -15,6 +15,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
 
 from app import (
     access,
@@ -32,6 +33,7 @@ from app import (
     views,
     worker,
 )
+from app.passages import Source
 
 JOBS_PER_RUN = 8  # Protects the free hosting and AI limits.
 SECONDS_BETWEEN_CLICKS = 120  # Anybody can press the button, so it works only this often.
@@ -245,62 +247,74 @@ def from_our_page(request: Request) -> None:
         raise HTTPException(403, "Only our own page can do this")
 
 
+class Earlier(BaseModel):
+    """One question of this visit, and what the chat said."""
+
+    question: Annotated[str, Field(max_length=chat.MAX_QUESTION)]
+    answer: Annotated[str, Field(max_length=20_000)] = ""
+
+
 @app.post("/api/ask", dependencies=[Depends(from_our_page)])
 def answer_question(
     question: Annotated[str, Body(min_length=1, max_length=chat.MAX_QUESTION)],
     company: Annotated[int | None, Body()] = None,
     buyer: Annotated[Literal["IN", "US", "EU", "GB", "CN"], Body()] = "IN",
-    earlier: Annotated[list[str] | None, Body(max_length=20)] = None,
+    earlier: Annotated[list[Earlier] | None, Body(max_length=20)] = None,
 ) -> dict:
     """One answer of the chat."""
+    earlier = earlier or []
     with store.connect() as conn:
         make_ready(conn)
         results = list({r["company_id"]: r for r in store.read_results(conn)}.values())
-        named = chat.find_company(question, results)
-        result = named or next((r for r in results if r["company_id"] == company), None)
+        chosen = chat.find_companies(question, results)
+        if not chosen and earlier:
+            before = chat.find_companies(earlier[-1].question, results)
+            chosen = before if len(before) > 1 else []  # "Which of the two is better?"
+        chosen = chosen or [r for r in results if r["company_id"] == company]
+        result = chosen[0] if len(chosen) == 1 else None
         view = {"company": views.company_line(result) if result else None}
-        if result and not result["verdict_id"]:
-            return view | {"kind": "not ready"}
-        if named and chat.is_only_a_name(question, named):
-            return view | {"kind": "insights", "next_questions": chat.FIRST_QUESTIONS}
+        finished = result and result["verdict_id"]
+        short = {"kind": "busy"}
+        if finished and chat.is_only_a_name(question, result):
+            short = {"kind": "insights", "next_questions": chat.FIRST_QUESTIONS}
         if not store.may_ask(conn, QUESTIONS_PER_MINUTE, QUESTIONS_PER_DAY):
-            return view | {"kind": "busy"}
+            return view | short
     about_law = bool(rules.LEGAL.search(question))
-    if result:
-        # Outside the block above: this can take a while, and only once for each verdict.
-        places = worker.find_places(result["company_id"]) if about_law else None
-        with store.connect() as conn:
-            facts = store.read_facts(conn, [result["verdict_id"]])[result["verdict_id"]]
-            pages = store.read_texts(conn, result["job_id"])
+    # Outside the block above: this can take a while, and only once for each verdict.
+    places = worker.find_places(result["company_id"]) if about_law and finished else None
+    with store.connect() as conn:
+        wanted = [] if result else [r["verdict_id"] for r in results if r["verdict_id"]]
+        sources = [chat.list_source(results, store.read_facts(conn, wanted)), *chat.help_sources()]
+        for one in chosen:
+            facts = pages = []
+            if one["verdict_id"]:
+                facts = store.read_facts(conn, [one["verdict_id"]])[one["verdict_id"]]
+                pages = store.read_texts(conn, one["job_id"])
+            sources += chat.research_sources(question, one, facts, pages, len(chosen))
+    if about_law:
         buyer = rules.buyer_in(question, places, buyer)
+        found = rules.check(places, buyer) if places else rules.all_rules(buyer)
         if places:
             # The list of laws comes from code, so no AI can forget one of them.
             view["laws"] = {
                 "goes_to": rules.BUYERS[buyer],
-                "rules": [asdict(rule) for rule in rules.check(places, buyer)],
+                "rules": [asdict(rule) for rule in found],
             }
-        sources = chat.company_sources(question, result, facts, pages, places, buyer)
-    else:
-        sources = chat.overview_sources(results)
-        if about_law:
-            buyer = rules.buyer_in(question, None, buyer)
-            sources += chat.law_sources(rules.all_rules(buyer), buyer)
-    if not sources:
-        return view | {"kind": "answer", "sentences": [], "next_questions": []}
-    about = result["name"] if result else "all researched companies"
+            page = f"{report.app_url()}/company/{result['company_id']}#laws"
+            sources.append(Source("Data law", page, rules.describe(places), ours=True))
+        sources += chat.law_sources(found, buyer)
+    about = ", ".join(one["name"] for one in chosen) or "all researched companies"
+    talk = [(turn.question, turn.answer) for turn in earlier]
     try:
-        sentences, ideas = asyncio.run(
-            asyncio.wait_for(chat.answer(question, about, sources, earlier or []), CHAT_SECONDS)
+        said = asyncio.run(
+            asyncio.wait_for(chat.answer(question, about, sources, talk), CHAT_SECONDS)
         )
     except (llm.LLMUnavailable, TimeoutError):
-        if "laws" not in view:
-            return view | {"kind": "busy"}
-        sentences, ideas = [], []
-    return view | {
-        "kind": "answer",
-        "sentences": [show_sentence(sentence) for sentence in sentences],
-        "next_questions": ideas or chat.FIRST_QUESTIONS,
-    }
+        if "laws" in view:
+            return view | {"kind": "answer", "next_questions": chat.FIRST_QUESTIONS}
+        return view | short
+    said["proof"] = [show_proof(item) for item in said["proof"]]
+    return view | {"kind": "answer"} | said
 
 
 @app.post("/api/find", dependencies=[Depends(from_our_page)])
@@ -347,13 +361,13 @@ def measure_company(
         raise HTTPException(503, "The free AI limit is reached") from error
 
 
-def show_sentence(sentence: dict) -> dict:
-    source, quote = sentence["source"], sentence["quote"]
+def show_proof(item: dict) -> dict:
+    source, quote = item["source"], item["quote"]
+    place = source.label if source.ours else views.KINDS[source.label]
     return {
-        "text": sentence["text"],
         "quote": quote,
         "ours": source.ours,
-        "place": source.label if source.ours else views.KINDS[source.label],
+        "place": f"{place}: {source.note.split(',')[0]}" if source.note else place,
         "link": source.url if source.ours else views.link_to_quote(source.url, quote),
     }
 

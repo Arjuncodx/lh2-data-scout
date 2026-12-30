@@ -125,7 +125,9 @@ export interface Laws {
 export interface Reply {
   kind: 'insights' | 'answer' | 'busy' | 'not ready';
   company: Company | null;
-  sentences?: { text: string; quote: string; ours: boolean; place: string; link: string }[];
+  text?: string;
+  general?: string;
+  proof?: { quote: string; ours: boolean; place: string; link: string }[];
   next_questions?: string[];
   laws?: { goes_to: string; rules: Rule[] };
 }

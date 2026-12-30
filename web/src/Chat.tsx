@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { RuleList } from './LawCheck';
+import { Written } from './Written';
 import { Outside, Tag, VERDICTS, lookOf, post } from './shared';
 import type { Company, Reply } from './types';
 
@@ -29,7 +30,10 @@ export function Chat({ company, buyers, start, first = '', folders = [] }: Props
 
   async function ask(question: string) {
     if (busy || !question.trim()) return;
-    const earlier = turns.slice(-3).map((turn) => turn.question);
+    const earlier = turns
+      .filter((turn) => turn.reply?.kind === 'answer')
+      .slice(-4)
+      .map(({ question, reply }) => ({ question, answer: [reply?.text, reply?.general].filter(Boolean).join('\n') }));
     setText('');
     setTurns((all) => [...all, { question }]);
     const finish = (part: Partial<Turn>) =>
@@ -66,7 +70,7 @@ export function Chat({ company, buyers, start, first = '', folders = [] }: Props
               <p className={turn.failed ? '' : 'reading'}>
                 {turn.failed
                   ? 'No answer came back. Check your connection and ask again.'
-                  : 'Reading the saved pages and checking each quote'}
+                  : 'Reading the research and writing an answer'}
               </p>
             )}
           </li>
@@ -107,8 +111,8 @@ export function Chat({ company, buyers, start, first = '', folders = [] }: Props
             id="chat-question"
             value={text}
             onChange={(event) => setText(event.target.value)}
-            placeholder={about ? `Ask about ${about.name}` : 'Company name or question'}
-            maxLength={300}
+            placeholder={about ? `Ask about ${about.name}, or anything else` : 'Ask anything'}
+            maxLength={1000}
             autoComplete="off"
             required
           />
@@ -140,7 +144,7 @@ export function Chat({ company, buyers, start, first = '', folders = [] }: Props
 }
 
 function Answer({ reply }: { reply: Reply }) {
-  const { company, sentences = [], laws } = reply;
+  const { company, text, general, proof = [], laws } = reply;
   const link = company ? `/company/${company.id}` : '/';
   if (reply.kind === 'busy')
     return (
@@ -183,33 +187,38 @@ function Answer({ reply }: { reply: Reply }) {
       <p className="small">A list for your lawyer, not legal advice.</p>
     </div>
   );
-  if (!sentences.length && list) return list;
-  if (!sentences.length)
-    return (
-      <p>
-        {company
-          ? `The saved pages about ${company.name} do not answer this`
-          : 'No finished company answers this. To research a new one, type its name in the Google Sheet'}
-        . So there is no answer, because this chat does not guess.
-      </p>
-    );
   return (
-    <>
-    <ul className="said">
-      {sentences.map((sentence) => (
-        <li key={sentence.quote}>
-          <p>{sentence.text}</p>
-          <blockquote>
-            <mark className={sentence.ours ? 'none' : 'open'}>{sentence.quote}</mark>
-          </blockquote>
-          <p className="small">
-            {sentence.link ? <Outside href={sentence.link}>{sentence.place}</Outside> : sentence.place}
-            {sentence.ours && ', written by us'}
-          </p>
-        </li>
-      ))}
-    </ul>
-    {list}
-    </>
+    <div className="said">
+      {text && <Written text={text} proof={proof} />}
+      {general && (
+        <section className="general">
+          <h3>General knowledge, not from our research</h3>
+          <Written text={general} />
+        </section>
+      )}
+      {proof.length > 0 && (
+        <details className="sources">
+          <summary>
+            {proof.length} {proof.length === 1 ? 'source' : 'sources'}
+          </summary>
+          <ol>
+            {proof.map((item, number) => (
+              <li key={number}>
+                {item.quote && (
+                  <blockquote>
+                    <mark className="open">{item.quote}</mark>
+                  </blockquote>
+                )}
+                <p className="small">
+                  <Outside href={item.link}>{item.place}</Outside>
+                  {item.ours && ', written by us'}
+                </p>
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
+      {list}
+    </div>
   );
 }

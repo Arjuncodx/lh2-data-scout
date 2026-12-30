@@ -22,6 +22,7 @@ class Source:
     url: str
     text: str
     ours: bool = False  # Written by us, not by the company.
+    note: str = ""  # Which company it is about, for the AI.
 
 
 def best_passages(question: str, pages: list[dict]) -> list[Source]:

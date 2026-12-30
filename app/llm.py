@@ -34,6 +34,7 @@ ROUNDS = 3
 ONE_MINUTE = 65  # A limit that lasts longer than this means: use another model instead.
 ONE_DAY = 86_400
 TIMEOUT_SECONDS = 60
+THINK = {True: "high", False: "low"}
 
 
 class Answer(BaseModel):
@@ -70,7 +71,7 @@ def challengers_for(judge: str) -> list[str]:
 
 
 async def ask[T: Answer](
-    models: list[str], system: str, prompt: str, shape: type[T], think: bool = False
+    models: list[str], system: str, prompt: str, shape: type[T], think: bool | str = False
 ) -> tuple[T, str]:
     """Returns the answer and the name of the model that gave it.
 
@@ -129,7 +130,7 @@ async def call_gemini(client, model, system, prompt, shape, think) -> str:
             "generationConfig": {
                 "responseMimeType": "application/json",
                 "responseJsonSchema": flat_schema(shape),
-                "thinkingConfig": {"thinkingLevel": "high" if think else "low"},
+                "thinkingConfig": {"thinkingLevel": THINK.get(think, think)},
             },
         },
     )

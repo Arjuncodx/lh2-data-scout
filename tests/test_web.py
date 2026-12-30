@@ -142,36 +142,42 @@ def ask(client, question, **more):
     return client.post("/api/ask", json={"question": question} | more)
 
 
-def test_the_chat_gives_the_verdict_for_a_name_without_asking_an_ai(client, clever_ai):
-    before = len(clever_ai.asked)
+def written(answer="", general=""):
+    return {
+        "answer": answer, "general": general, "everything_answered": not general,
+        "quotes": [], "next_questions": ["What else?"],
+    }  # fmt: skip
+
+
+def test_a_name_still_gives_the_verdict_when_every_ai_is_busy(client):
     reply = ask(client, "tell me about acme").json()
     assert reply["kind"] == "insights" and reply["company"]["verdict"] == "PURSUE"
-    assert ask(client, "Later").json()["kind"] == "not ready"
-    assert ask(client, "Dead").json()["company"]["what_they_have"] == ""
-    assert len(clever_ai.asked) == before
+    assert ask(client, "What is a licence?").json()["kind"] == "busy"
 
 
-def test_the_chat_remembers_the_company_and_shows_the_quote(client, clever_ai):
-    clever_ai.answers["Reply"] = {
-        "sentences": [{"source": 1, "quote": OWNS, "text": "It licenses recordings."}],
-        "next_questions": ["What else?"],
-    }
-    clever_ai.answers["Objections"] = {"wrong": []}
-    reply = ask(client, "Does it license data?", company=1, earlier=["acme"]).json()
-    (sentence,) = reply["sentences"]
-    assert sentence["quote"] == OWNS and sentence["place"] == "Contract or terms"
-    assert sentence["link"].startswith("https://acme.com/terms#:~:text=")
+def test_the_chat_answers_and_remembers_the_company(client, clever_ai):
+    clever_ai.answers["Written"] = written("It licenses recordings [5].")
+    earlier = [{"question": "acme", "answer": "PURSUE."}]
+    reply = ask(client, "Does it license data?", company=1, earlier=earlier).json()
+    assert reply["text"] == "It licenses recordings [1]."
+    (proof,) = reply["proof"]
+    assert proof["quote"] == OWNS and proof["place"] == "Contract or terms: Acme"
+    assert proof["link"].startswith("https://acme.com/terms#:~:text=")
     assert reply["company"]["name"] == "Acme" and reply["next_questions"] == ["What else?"]
-    clever_ai.answers["Objections"] = {"wrong": [0]}
-    assert ask(client, "Does it license data?", company=1).json()["sentences"] == []
+    clever_ai.answers["Written"] = written(general="Paris.")
+    reply = ask(client, "What is the capital of France?").json()
+    assert (reply["text"], reply["general"], reply["company"]) == ("", "Paris.", None)
+    # A company that still waits, and a comparison, get an answer too.
+    assert ask(client, "Later").json()["general"] == "Paris."
+    assert ask(client, "Compare Acme and Later").json()["company"] is None
 
 
 def test_the_chat_is_limited_and_only_for_our_own_page(client, clever_ai, monkeypatch):
-    clever_ai.answers["Reply"] = {"sentences": [], "next_questions": []}
+    clever_ai.answers["Written"] = written("Nobody knows.")
     monkeypatch.setattr(main, "QUESTIONS_PER_MINUTE", 1)
     assert ask(client, "Who is the chef?", company=1).json()["kind"] == "answer"
     assert ask(client, "Who is the chef?", company=1).json()["kind"] == "busy"
-    assert ask(client, "x" * 400).status_code == 422
+    assert ask(client, "x" * 1001).status_code == 422
     other = {"sec-fetch-site": "cross-site"}
     for address in ("/api/ask", "/api/metric", "/api/companies/1/laws"):
         assert client.post(address, json={"question": "a"}, headers=other).status_code == 403
@@ -193,9 +199,9 @@ def test_the_laws_are_found_once_and_then_saved(client, clever_ai, database):
     assert data_of(client, "/company/1")["laws"] == laws and len(clever_ai.asked) == before
     assert client.post("/api/companies/3/laws").status_code == 404
     # Even if every AI is busy, the chat shows this list, because code makes it.
-    clever_ai.answers["Reply"] = llm.LLMUnavailable("busy")
+    clever_ai.answers["Written"] = llm.LLMUnavailable("busy")
     reply = ask(client, "Which laws matter in China?", company=1).json()
-    assert reply["sentences"] == [] and reply["laws"]["goes_to"] == "China"
+    assert "text" not in reply and reply["laws"]["goes_to"] == "China"
     assert reply["laws"]["rules"] == laws["rules"]["CN"]
 
 

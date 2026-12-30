@@ -16,7 +16,8 @@ export function Ask({ data }: { data: AskData }) {
   const start = data.company
     ? data.first_questions
     : [
-        'Who could license medical data?',
+        'Which company should we contact first, and why?',
+        'Compare Tempus and Komodo Health',
         'Which laws matter if a US company sends health data to India?',
       ];
   return (
@@ -25,8 +26,8 @@ export function Ask({ data }: { data: AskData }) {
       <main id="main" className="talk">
         <h1>{data.company ? `Ask about ${data.company.name}` : 'Ask the evidence'}</h1>
         <p className="lead">
-          Type a company name to see what we found, then keep asking. Every sentence comes with the quote it rests on. If
-          the saved pages do not say it, the chat says so.
+          Ask anything about the companies, their data, the laws or the next step. Small numbers lead to the source of a
+          fact. What our research does not cover is marked as general knowledge.
         </p>
         <Chat company={data.company} buyers={data.buyers} start={start} first={first} folders={data.company ? [] : folders} />
       </main>
