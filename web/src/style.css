@@ -378,7 +378,7 @@ th { text-align: left; font-weight: 450; color: var(--soft); font-size: .9375rem
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr)); gap: .75rem; margin-bottom: 1.75rem; }
 .shelf button { background: var(--fog); border-color: transparent; color: var(--ink); border-radius: 16px; text-align: left; padding: 1.35rem 1.5rem; font-size: 1.1875rem; letter-spacing: -.01em; }
 .shelf button:hover { background: #e7edf0; }
-.shelf .tag { display: flex; margin-top: 1.4rem; font-size: .9375rem; letter-spacing: 0; }
+.shelf .tag { display: flex; white-space: normal; text-align: left; line-height: 1.3; margin-top: 1.4rem; font-size: .9375rem; letter-spacing: 0; }
 .insight { background: var(--fog); border-radius: 20px; padding: 2rem 2.25rem; display: grid; gap: .9rem; justify-items: start; }
 .insight .tag { font-size: 1.1875rem; }
 .said { display: grid; gap: 2rem; }
